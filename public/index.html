@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forest Watch Nigeria</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,sans-serif;background:#f3f6f1;color:#1d2b1f}
+  header{background:#1f5e2e;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+  header h1{font-size:18px;margin:0}
+  main{max-width:760px;margin:0 auto;padding:12px}
+  .card{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+  h2{font-size:16px;margin:0 0 8px}
+  input{width:100%;padding:10px;margin:4px 0 8px;border:1px solid #bbb;border-radius:6px;font-size:16px}
+  button{padding:10px 14px;border:0;border-radius:6px;background:#1f5e2e;color:#fff;font-size:15px;margin:2px 4px 2px 0}
+  button.alt{background:#555} button.danger{background:#a33}
+  #map{height:320px;border-radius:8px;margin:8px 0}
+  .msg{font-size:14px;margin:6px 0}.ok{color:#1f5e2e}.err{color:#b00020}
+  .area{border-top:1px solid #e3e3e3;padding:10px 0}
+  .small{font-size:13px;color:#555}
+  .hidden{display:none}
+  ol{padding-left:20px;font-size:14px}
+</style>
+</head>
+<body>
+<header><h1>Forest Watch Nigeria</h1><button id="logoutBtn" class="alt hidden" onclick="signOut()">Sign out</button></header>
+<main>
+
+<section id="authView" class="card hidden">
+  <h2>Sign in or create an account</h2>
+  <input id="email" type="email" placeholder="Email" autocomplete="email">
+  <input id="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
+  <button onclick="signIn()">Sign in</button>
+  <button class="alt" onclick="signUp()">Sign up</button>
+  <div id="authMsg" class="msg"></div>
+</section>
+
+<section id="appView" class="hidden">
+
+  <div class="card">
+    <h2>1. Connect Telegram</h2>
+    <div id="tgState" class="small">Checking...</div>
+    <ol>
+      <li>In Telegram, open <b>@BotFather</b>, send <b>/newbot</b>, and copy the token it gives you.</li>
+      <li>Open your new bot and press <b>Start</b> (send it any message).</li>
+      <li>Paste the token below.</li>
+    </ol>
+    <input id="tgToken" type="password" placeholder="Bot token" autocomplete="off">
+    <button onclick="connectTelegram()">Connect</button>
+    <button class="danger" onclick="disconnectTelegram()">Disconnect and delete token</button>
+    <div id="tgMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. Pick a place to watch</h2>
+    <div class="small">Tap the map to drop a pin. Maximum 3 areas.</div>
+    <div id="map"></div>
+    <input id="areaName" placeholder="Name (e.g. Omo Forest edge)">
+    <label class="small">Radius: <span id="radiusLabel">3</span> km</label>
+    <input id="radius" type="range" min="0.5" max="5" step="0.5" value="3" oninput="radiusChanged()">
+    <button onclick="saveArea()">Save area</button>
+    <div id="areaMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>Your areas</h2>
+    <div id="areas" class="small">Loading...</div>
+  </div>
+
+  <div class="card">
+    <h2>Alert history</h2>
+    <div id="alerts" class="small">Loading...</div>
+  </div>
+
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+let db, map, marker, rect, picked = null, currentUser = null, pollTimer = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function say(id, text, ok) { const e = $(id); e.textContent = text; e.className = 'msg ' + (ok ? 'ok' : 'err'); }
+
+async function api(path, opts = {}) {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) throw new Error('Please sign in');
+  const r = await fetch(path, { ...opts, headers: {
+    'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail
+    : 'Invalid input (location must be inside Nigeria, radius 0.5 to 5 km)');
+  return j;
+}
+
+async function boot() {
+  const cfg = await (await fetch('/api/config')).json();
+  db = supabase.createClient(cfg.url, cfg.anon);
+  db.auth.onAuthStateChange((_event, session) => {
+    if (session) { if (currentUser !== session.user.id) { currentUser = session.user.id; showApp(); } }
+    else { currentUser = null; showAuth(); }
+  });
+}
+
+function showAuth() {
+  $('authView').classList.remove('hidden'); $('appView').classList.add('hidden');
+  $('logoutBtn').classList.add('hidden'); clearInterval(pollTimer);
+}
+function showApp() {
+  $('authView').classList.add('hidden'); $('appView').classList.remove('hidden');
+  $('logoutBtn').classList.remove('hidden');
+  initMap(); loadTelegram(); loadAreas(); loadAlerts();
+}
+
+async function signUp() {
+  const { data, error } = await db.auth.signUp({ email: $('email').value.trim(), password: $('password').value });
+  if (error) return say('authMsg', error.message, false);
+  say('authMsg', data.session ? 'Account created.' : 'Account created. Check your email to confirm, then sign in.', true);
+}
+async function signIn() {
+  const { error } = await db.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+  if (error) say('authMsg', error.message, false);
+}
+async function signOut() { await db.auth.signOut(); }
+
+// ---------- Map ----------
+function boxBounds(lat, lng, r) {
+  const dlat = r / 111, dlng = r / (111 * Math.cos(lat * Math.PI / 180));
+  return [[lat - dlat, lng - dlng], [lat + dlat, lng + dlng]];
+}
+function initMap() {
+  if (map) { setTimeout(() => map.invalidateSize(), 100); return; }
+  map = L.map('map').setView([9.08, 8.68], 6);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+  map.on('click', e => { picked = { lat: e.latlng.lat, lng: e.latlng.lng }; drawPick(); });
+}
+function drawPick() {
+  if (!picked) return;
+  const r = parseFloat($('radius').value);
+  if (marker) map.removeLayer(marker); if (rect) map.removeLayer(rect);
+  marker = L.marker([picked.lat, picked.lng]).addTo(map);
+  rect = L.rectangle(boxBounds(picked.lat, picked.lng, r), { color: '#1f5e2e' }).addTo(map);
+}
+function radiusChanged() { $('radiusLabel').textContent = $('radius').value; drawPick(); }
+
+async function saveArea() {
+  if (!picked) return say('areaMsg', 'Tap the map to choose a location first', false);
+  const name = $('areaName').value.trim();
+  if (!name) return say('areaMsg', 'Give the area a name', false);
+  try {
+    await api('/api/areas', { method: 'POST', body: JSON.stringify({
+      name, lat: picked.lat, lng: picked.lng, radius_km: parseFloat($('radius').value) }) });
+    say('areaMsg', 'Area saved. Use "Check now" to test it.', true);
+    $('areaName').value = ''; loadAreas();
+  } catch (e) { say('areaMsg', e.message, false); }
+}
+
+async function loadAreas() {
+  try {
+    const areas = await api('/api/areas');
+    const box = $('areas');
+    if (!areas.length) { box.textContent = 'No areas yet.'; return; }
+    box.innerHTML = '';
+    let busy = false;
+    areas.forEach(a => {
+      if (a.status === 'Checking...') busy = true;
+      const d = document.createElement('div'); d.className = 'area';
+      d.innerHTML = `<b>${esc(a.name)}</b> (${a.radius_km} km)<br>
+        <span class="small">Status: ${esc(a.status || '')}<br>
+        Last checked: ${a.last_checked ? new Date(a.last_checked).toLocaleString() : 'never'}</span><br>`;
+      const chk = document.createElement('button'); chk.textContent = 'Check now';
+      chk.onclick = async () => {
+        try { await api(`/api/areas/${a.id}/check`, { method: 'POST' }); loadAreas(); }
+        catch (e) { say('areaMsg', e.message, false); }
+      };
+      const del = document.createElement('button'); del.textContent = 'Delete'; del.className = 'danger';
+      del.onclick = async () => { if (confirm('Delete this area?')) { await api(`/api/areas/${a.id}`, { method: 'DELETE' }); loadAreas(); loadAlerts(); } };
+      d.appendChild(chk); d.appendChild(del); box.appendChild(d);
+    });
+    clearInterval(pollTimer);
+    if (busy) pollTimer = setInterval(loadAreas, 10000);
+  } catch (e) { $('areas').textContent = e.message; }
+}
+
+async function loadAlerts() {
+  try {
+    const rows = await api('/api/alerts');
+    $('alerts').innerHTML = rows.length ? rows.map(r =>
+      `<div class="area"><b>${esc(r.area_name)}</b>: about ${Number(r.loss_ha).toFixed(1)} ha<br>
+       <span class="small">${new Date(r.detected_at).toLocaleString()} ${r.sent ? '(sent to Telegram)' : '(not delivered)'}</span></div>`).join('')
+      : 'No alerts yet.';
+  } catch (e) { $('alerts').textContent = e.message; }
+}
+
+// ---------- Telegram ----------
+async function loadTelegram() {
+  try { const s = await api('/api/telegram');
+    $('tgState').textContent = s.connected ? 'Telegram is connected.' : 'Telegram is not connected yet.';
+  } catch (e) { $('tgState').textContent = e.message; }
+}
+async function connectTelegram() {
+  const token = $('tgToken').value.trim();
+  if (!token) return say('tgMsg', 'Paste your bot token first', false);
+  say('tgMsg', 'Connecting...', true);
+  try {
+    await api('/api/telegram/connect', { method: 'POST', body: JSON.stringify({ token }) });
+    $('tgToken').value = ''; say('tgMsg', 'Connected. Check Telegram for a test message.', true); loadTelegram();
+  } catch (e) { say('tgMsg', e.message, false); }
+}
+async function disconnectTelegram() {
+  if (!confirm('Delete your saved bot token?')) return;
+  try { await api('/api/telegram', { method: 'DELETE' }); say('tgMsg', 'Disconnected and token deleted.', true); loadTelegram(); }
+  catch (e) { say('tgMsg', e.message, false); }
+}
+
+boot();
+</script>
+</body>
+  </html>
