@@ -1,0 +1,8 @@
+httpx
+cryptography
+numpy
+scipy
+xarray
+rasterio
+pystac-client
+odc-stac
