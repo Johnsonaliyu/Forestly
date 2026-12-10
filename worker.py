@@ -11,8 +11,8 @@ STAC_URL = "https://earth-search.aws.element84.com/v1"
 MAX_CLOUD = 40            # skip scenes with more than this % cloud
 MAX_SCENES = 10           # use the clearest N scenes per window
 RECENT_DAYS = 40          # "recent" window = last 40 days
-BASE_START_DAYS = 160     # baseline window = 160 to 70 days ago
-BASE_END_DAYS = 70
+BASE_START_DAYS = 405     # baseline window = 160 to 70 days ago
+BASE_END_DAYS = 325
 FOREST_NDVI = 0.6         # pixel counts as forest in baseline if NDVI above this
 NDVI_DROP = -0.25         # NDVI must fall by more than this
 NBR_DROP = -0.20          # NBR must also fall by more than this
