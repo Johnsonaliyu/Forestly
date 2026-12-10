@@ -1,0 +1,4 @@
+fastapi
+httpx
+cryptography
+pydantic>=2
