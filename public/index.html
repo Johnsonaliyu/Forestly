@@ -14,6 +14,7 @@
   .card{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
   h2{font-size:16px;margin:0 0 8px}
   input{width:100%;padding:10px;margin:4px 0 8px;border:1px solid #bbb;border-radius:6px;font-size:16px}
+  select{padding:8px;font-size:16px;margin:2px;border:1px solid #bbb;border-radius:6px}
   button{padding:10px 14px;border:0;border-radius:6px;background:#1f5e2e;color:#fff;font-size:15px;margin:2px 4px 2px 0}
   button.alt{background:#555} button.danger{background:#a33}
   #map{height:320px;border-radius:8px;margin:8px 0}
@@ -22,6 +23,9 @@
   .small{font-size:13px;color:#555}
   .hidden{display:none}
   ol{padding-left:20px;font-size:14px}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}
+  th,td{border-bottom:1px solid #e3e3e3;padding:6px 4px;text-align:left}
+  canvas{max-width:100%}
 </style>
 </head>
 <body>
@@ -69,6 +73,27 @@
     <div id="areas" class="small">Loading...</div>
   </div>
 
+  <div id="histCard" class="card hidden">
+    <h2 id="histTitle">Forest cover history</h2>
+    <div id="histStatus" class="small"></div>
+    <button onclick="runHistory()">Run / refresh analysis</button>
+    <button class="alt" onclick="closeHistory()">Close</button>
+    <div id="histMsg" class="msg"></div>
+    <div id="histBody" class="hidden">
+      <canvas id="histChart" height="230"></canvas>
+      <label class="small"><input type="checkbox" id="idxMode" onchange="renderHistory()" style="width:auto;margin:0 6px 0 0">Compare trends (index, common start year = 100)</label>
+      <h2 style="margin-top:12px">Compare two years</h2>
+      From <select id="yFrom" onchange="renderCompare()"></select>
+      to <select id="yTo" onchange="renderCompare()"></select>
+      <div id="cmpTable"></div>
+      <div class="small">
+        Hansen: tree cover of 30% or more in 2000, minus yearly loss (it does not add regrowth back, and plantations count as forest).
+        Sentinel-2: dry-season (Nov to Feb) NDVI above 0.6; "2026" means Nov 2025 to Feb 2026. Missing years had too few clear images.
+        The two sources define forest differently, so compare their trends rather than their exact hectares.
+      </div>
+    </div>
+  </div>
+
   <div class="card">
     <h2>Alert history</h2>
     <div id="alerts" class="small">Loading...</div>
@@ -79,8 +104,10 @@
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script>
 let db, map, marker, rect, picked = null, currentUser = null, pollTimer = null;
+let histArea = null, histRows = [], histChart = null, histTimer = null;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function say(id, text, ok) { const e = $(id); e.textContent = text; e.className = 'msg ' + (ok ? 'ok' : 'err'); }
@@ -107,7 +134,7 @@ async function boot() {
 
 function showAuth() {
   $('authView').classList.remove('hidden'); $('appView').classList.add('hidden');
-  $('logoutBtn').classList.add('hidden'); clearInterval(pollTimer);
+  $('logoutBtn').classList.add('hidden'); clearInterval(pollTimer); closeHistory();
 }
 function showApp() {
   $('authView').classList.add('hidden'); $('appView').classList.remove('hidden');
@@ -177,9 +204,16 @@ async function loadAreas() {
         try { await api(`/api/areas/${a.id}/check`, { method: 'POST' }); loadAreas(); }
         catch (e) { say('areaMsg', e.message, false); }
       };
+      const hist = document.createElement('button'); hist.textContent = 'History'; hist.className = 'alt';
+      hist.onclick = () => openHistory(a);
       const del = document.createElement('button'); del.textContent = 'Delete'; del.className = 'danger';
-      del.onclick = async () => { if (confirm('Delete this area?')) { await api(`/api/areas/${a.id}`, { method: 'DELETE' }); loadAreas(); loadAlerts(); } };
-      d.appendChild(chk); d.appendChild(del); box.appendChild(d);
+      del.onclick = async () => {
+        if (!confirm('Delete this area?')) return;
+        await api(`/api/areas/${a.id}`, { method: 'DELETE' });
+        if (histArea && histArea.id === a.id) closeHistory();
+        loadAreas(); loadAlerts();
+      };
+      d.appendChild(chk); d.appendChild(hist); d.appendChild(del); box.appendChild(d);
     });
     clearInterval(pollTimer);
     if (busy) pollTimer = setInterval(loadAreas, 10000);
@@ -194,6 +228,89 @@ async function loadAlerts() {
        <span class="small">${new Date(r.detected_at).toLocaleString()} ${r.sent ? '(sent to Telegram)' : '(not delivered)'}</span></div>`).join('')
       : 'No alerts yet.';
   } catch (e) { $('alerts').textContent = e.message; }
+}
+
+// ---------- Forest cover history ----------
+async function openHistory(a) {
+  histArea = a; histRows = [];
+  $('histCard').classList.remove('hidden');
+  $('histTitle').textContent = 'Forest cover history: ' + a.name;
+  $('histMsg').textContent = '';
+  await loadHistory();
+  $('histCard').scrollIntoView({ behavior: 'smooth' });
+}
+function closeHistory() {
+  clearTimeout(histTimer); histArea = null;
+  if (histChart) { histChart.destroy(); histChart = null; }
+  $('histCard').classList.add('hidden');
+}
+async function loadHistory() {
+  clearTimeout(histTimer);
+  if (!histArea) return;
+  const id = histArea.id;
+  try {
+    const d = await api(`/api/areas/${id}/history`);
+    if (!histArea || histArea.id !== id) return;
+    histRows = d.rows || [];
+    $('histStatus').textContent = d.status || 'Not analyzed yet. Press "Run / refresh analysis".';
+    renderHistory();
+    if (d.status === 'Analyzing...') histTimer = setTimeout(loadHistory, 15000);
+  } catch (e) { say('histMsg', e.message, false); }
+}
+async function runHistory() {
+  if (!histArea) return;
+  try {
+    await api(`/api/areas/${histArea.id}/history`, { method: 'POST' });
+    say('histMsg', 'Analysis started. It takes roughly 10 to 25 minutes.', true);
+    loadHistory();
+  } catch (e) { say('histMsg', e.message, false); }
+}
+function srcMap(src) {
+  const m = {}; histRows.filter(r => r.source === src).forEach(r => { m[r.year] = r; }); return m;
+}
+function renderHistory() {
+  const H = srcMap('hansen'), S = srcMap('sentinel2');
+  const years = [...new Set(histRows.map(r => r.year))].sort((a, b) => a - b);
+  $('histBody').classList.toggle('hidden', !years.length);
+  if (!years.length) return;
+  let hv = years.map(y => H[y] && H[y].forest_ha != null ? H[y].forest_ha : null);
+  let sv = years.map(y => S[y] && S[y].forest_ha != null ? S[y].forest_ha : null);
+  let label = 'Forest (ha)';
+  if ($('idxMode').checked) {
+    const i0 = years.findIndex((y, i) => hv[i] != null && sv[i] != null);
+    const bh = i0 >= 0 ? hv[i0] : hv.find(v => v != null);
+    const bs = i0 >= 0 ? sv[i0] : sv.find(v => v != null);
+    hv = hv.map(v => v != null && bh ? v / bh * 100 : null);
+    sv = sv.map(v => v != null && bs ? v / bs * 100 : null);
+    label = 'Index (common start = 100)';
+  }
+  if (histChart) histChart.destroy();
+  histChart = new Chart($('histChart'), {
+    type: 'line',
+    data: { labels: years, datasets: [
+      { label: 'Hansen (tree cover 30%+)', data: hv, borderColor: '#1f5e2e', backgroundColor: '#1f5e2e', spanGaps: false, tension: 0.2, pointRadius: 2 },
+      { label: 'Sentinel-2 (NDVI > 0.6)', data: sv, borderColor: '#d97706', backgroundColor: '#d97706', spanGaps: false, tension: 0.2, pointRadius: 3 } ] },
+    options: { responsive: true, scales: { y: { title: { display: true, text: label } } } }
+  });
+  const opts = years.map(y => `<option>${y}</option>`).join('');
+  const f = $('yFrom'), t = $('yTo'), pf = +f.value, pt = +t.value;
+  const firstS = years.find(y => S[y] && S[y].forest_ha != null);
+  f.innerHTML = opts; t.innerHTML = opts;
+  f.value = years.includes(pf) ? pf : (firstS || years[0]);
+  t.value = years.includes(pt) ? pt : years[years.length - 1];
+  renderCompare();
+}
+function renderCompare() {
+  const a = +$('yFrom').value, b = +$('yTo').value;
+  const rows = [['Hansen', 'hansen'], ['Sentinel-2', 'sentinel2']].map(([name, src]) => {
+    const m = srcMap(src), x = m[a], y = m[b];
+    if (!x || !y || x.forest_ha == null || y.forest_ha == null)
+      return `<tr><td>${name}</td><td colspan="4">No data for these years</td></tr>`;
+    const d = y.forest_ha - x.forest_ha, p = x.forest_ha ? d / x.forest_ha * 100 : 0;
+    return `<tr><td>${name}</td><td>${x.forest_ha.toFixed(0)}</td><td>${y.forest_ha.toFixed(0)}</td>
+      <td>${d >= 0 ? '+' : ''}${d.toFixed(0)}</td><td>${p >= 0 ? '+' : ''}${p.toFixed(1)}%</td></tr>`;
+  });
+  $('cmpTable').innerHTML = `<table><tr><th>Source</th><th>${a} (ha)</th><th>${b} (ha)</th><th>Change (ha)</th><th>Change</th></tr>${rows.join('')}</table>`;
 }
 
 // ---------- Telegram ----------
@@ -220,4 +337,4 @@ async function disconnectTelegram() {
 boot();
 </script>
 </body>
-  </html>
+</html>
