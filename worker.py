@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from classify import likely_cause
-
 from common import log, notify, parse_ts, sb, update_area
 
 # ---------- Detection settings (tune these) ----------
@@ -13,7 +12,7 @@ STAC_URL = "https://earth-search.aws.element84.com/v1"
 MAX_CLOUD = 40            # skip scenes with more than this % cloud
 MAX_SCENES = 10           # use the clearest N scenes per window
 RECENT_DAYS = 40          # "recent" window = last 40 days
-BASE_START_DAYS = 405     # baseline window = 160 to 70 days ago
+BASE_START_DAYS = 405     # baseline window = 405 to 325 days ago
 BASE_END_DAYS = 325
 FOREST_NDVI = 0.6         # pixel counts as forest in baseline if NDVI above this
 NDVI_DROP = -0.25         # NDVI must fall by more than this
@@ -144,8 +143,8 @@ def check_area(area, manual=False):
             notify(area["user_id"], f"Check for {area['name']}: {msg}.")
         return
 
-        cause = likely_cause(base, recent, bbox) if loss_ha >= MIN_HA else "Unclear"
-        
+    cause = likely_cause(base, recent, bbox) if loss_ha >= MIN_HA else "Unclear"
+
     if manual:
         status = f"Manual check: about {loss_ha:.1f} ha possible loss"
         update_area(aid, status=status, last_checked=now.isoformat())
@@ -171,7 +170,7 @@ def check_area(area, manual=False):
                     f"About {loss_ha:.1f} ha of possible forest loss, seen on "
                     f"{CONFIRM_SCENES} recent Sentinel-2 passes.\nLikely cause: {cause}\n{maps_link(area)}\n"
                     f"This is an early warning from satellite data, so please verify on the ground.")
-             sb("POST", "alerts", body={"area_id": aid, "loss_ha": loss_ha, "sent": sent, "cause": cause})
+                sb("POST", "alerts", body={"area_id": aid, "loss_ha": loss_ha, "sent": sent, "cause": cause})
                 status = f"ALERT: about {loss_ha:.1f} ha confirmed"
             pending = 0
     else:
