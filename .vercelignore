@@ -1,4 +1,5 @@
 worker.py
 history.py
+classify.py
 requirements-worker.txt
 .github
