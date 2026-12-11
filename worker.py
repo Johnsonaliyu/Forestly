@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
+from classify import likely_cause
+
 from common import log, notify, parse_ts, sb, update_area
 
 # ---------- Detection settings (tune these) ----------
@@ -142,12 +144,14 @@ def check_area(area, manual=False):
             notify(area["user_id"], f"Check for {area['name']}: {msg}.")
         return
 
+        cause = likely_cause(base, recent, bbox) if loss_ha >= MIN_HA else "Unclear"
+        
     if manual:
         status = f"Manual check: about {loss_ha:.1f} ha possible loss"
         update_area(aid, status=status, last_checked=now.isoformat())
         notify(area["user_id"],
                f"Manual check for {area['name']}: about {loss_ha:.1f} ha of possible "
-               f"forest loss detected (not yet confirmed). {maps_link(area)}")
+               f"forest loss detected (not yet confirmed). Likely cause: {cause}. {maps_link(area)}
         return
 
     pending = int(area.get("pending_count") or 0)
@@ -165,9 +169,9 @@ def check_area(area, manual=False):
                     area["user_id"],
                     f"Forest loss alert: {area['name']}\n"
                     f"About {loss_ha:.1f} ha of possible forest loss, seen on "
-                    f"{CONFIRM_SCENES} recent Sentinel-2 passes.\n{maps_link(area)}\n"
+                    f"{CONFIRM_SCENES} recent Sentinel-2 passes.\nLikely cause: {cause}\n{maps_link(area)}\n"
                     f"This is an early warning from satellite data, so please verify on the ground.")
-                sb("POST", "alerts", body={"area_id": aid, "loss_ha": loss_ha, "sent": sent})
+             sb("POST", "alerts", body={"area_id": aid, "loss_ha": loss_ha, "sent": sent, "cause": cause})
                 status = f"ALERT: about {loss_ha:.1f} ha confirmed"
             pending = 0
     else:
