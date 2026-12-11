@@ -151,7 +151,7 @@ def check_area(area, manual=False):
         update_area(aid, status=status, last_checked=now.isoformat())
         notify(area["user_id"],
                f"Manual check for {area['name']}: about {loss_ha:.1f} ha of possible "
-               f"forest loss detected (not yet confirmed). Likely cause: {cause}. {maps_link(area)}
+               f"forest loss detected (not yet confirmed). Likely cause: {cause}. {maps_link(area)}")
         return
 
     pending = int(area.get("pending_count") or 0)
