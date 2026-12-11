@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from common import SUPABASE_URL, fernet, log, parse_ts, sb, tg, update_area
 
 SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
-GH_REPO = os.getenv("GH_REPO", "")          # e.g. yourname/forest-watch
+GH_REPO = os.getenv("GH_REPO", "")          # e.g. Johnsonaliyu/Forestly
 GH_TOKEN = os.getenv("GH_TOKEN", "")        # fine-grained token, Actions: read and write
 GH_BRANCH = os.getenv("GH_BRANCH", "main")
 MAX_AREAS_PER_USER = 3
@@ -38,6 +38,25 @@ def get_area(area_id, user_id):
     if not rows:
         raise HTTPException(404, "Area not found")
     return rows[0]
+
+
+def require_github():
+    if not GH_REPO or not GH_TOKEN:
+        raise HTTPException(500, "Background jobs are not configured on the server")
+
+
+def dispatch_workflow(workflow, area_id):
+    r = httpx.post(
+        f"https://api.github.com/repos/{GH_REPO}/actions/workflows/{workflow}/dispatches",
+        headers={"Authorization": f"Bearer {GH_TOKEN}",
+                 "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28"},
+        json={"ref": GH_BRANCH, "inputs": {"area_id": area_id}},
+        timeout=15)
+    if r.status_code != 204:
+        log.error("GitHub dispatch failed: %s %s", r.status_code, r.text[:200])
+        return False
+    return True
 
 
 class AreaIn(BaseModel):
@@ -88,21 +107,37 @@ def manual_check(area_id: str, user_id=Depends(current_user)):
     if (area.get("status") == "Checking..." and last
             and datetime.now(timezone.utc) - last < timedelta(minutes=20)):
         raise HTTPException(409, "A check is already running")
-    if not GH_REPO or not GH_TOKEN:
-        raise HTTPException(500, "Manual checks are not configured on the server")
+    require_github()
     update_area(area_id, status="Checking...",
                 last_checked=datetime.now(timezone.utc).isoformat())
-    r = httpx.post(
-        f"https://api.github.com/repos/{GH_REPO}/actions/workflows/check.yml/dispatches",
-        headers={"Authorization": f"Bearer {GH_TOKEN}",
-                 "Accept": "application/vnd.github+json",
-                 "X-GitHub-Api-Version": "2022-11-28"},
-        json={"ref": GH_BRANCH, "inputs": {"area_id": area_id}},
-        timeout=15)
-    if r.status_code != 204:
-        log.error("GitHub dispatch failed: %s %s", r.status_code, r.text[:200])
+    if not dispatch_workflow("check.yml", area_id):
         update_area(area_id, status="Could not start the check")
         raise HTTPException(502, "Could not start the check, try again later")
+    return {"started": True}
+
+
+@app.get("/api/areas/{area_id}/history")
+def get_history(area_id: str, user_id=Depends(current_user)):
+    area = get_area(area_id, user_id)
+    rows = sb("GET", "area_history", {
+        "area_id": f"eq.{area_id}", "order": "year.asc", "limit": "200",
+        "select": "source,year,forest_ha,forest_pct,loss_ha,valid_pct,scenes,note"}) or []
+    return {"status": area.get("history_status"), "rows": rows}
+
+
+@app.post("/api/areas/{area_id}/history")
+def start_history(area_id: str, user_id=Depends(current_user)):
+    area = get_area(area_id, user_id)
+    started = parse_ts(area.get("history_updated"))
+    if (area.get("history_status") == "Analyzing..." and started
+            and datetime.now(timezone.utc) - started < timedelta(minutes=90)):
+        raise HTTPException(409, "An analysis is already running")
+    require_github()
+    update_area(area_id, history_status="Analyzing...",
+                history_updated=datetime.now(timezone.utc).isoformat())
+    if not dispatch_workflow("history.yml", area_id):
+        update_area(area_id, history_status="Could not start the analysis")
+        raise HTTPException(502, "Could not start the analysis, try again later")
     return {"started": True}
 
 
