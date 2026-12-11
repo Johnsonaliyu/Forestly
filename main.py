@@ -149,7 +149,7 @@ def list_alerts(user_id=Depends(current_user)):
     names = {a["id"]: a["name"] for a in areas}
     rows = sb("GET", "alerts", {
         "area_id": f"in.({','.join(names)})",
-        "select": "id,area_id,loss_ha,detected_at,sent",
+        "select": "id,area_id,loss_ha,detected_at,sent,cause",
         "order": "detected_at.desc", "limit": "20"}) or []
     for r in rows:
         r["area_name"] = names.get(r["area_id"], "")
