@@ -224,7 +224,7 @@ async function loadAlerts() {
   try {
     const rows = await api('/api/alerts');
     $('alerts').innerHTML = rows.length ? rows.map(r =>
-      `<div class="area"><b>${esc(r.area_name)}</b>: about ${Number(r.loss_ha).toFixed(1)} ha<br>
+      `<div class="area"><b>${esc(r.area_name)}</b>: about ${Number(r.loss_ha).toFixed(1)} ha, ${esc(r.cause || 'Unclear')}<br>
        <span class="small">${new Date(r.detected_at).toLocaleString()} ${r.sent ? '(sent to Telegram)' : '(not delivered)'}</span></div>`).join('')
       : 'No alerts yet.';
   } catch (e) { $('alerts').textContent = e.message; }
