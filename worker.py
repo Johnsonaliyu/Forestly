@@ -4,25 +4,37 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from classify import likely_cause
 from common import log, notify, parse_ts, sb, update_area
 
 # ---------- Detection settings (tune these) ----------
 STAC_URL = "https://earth-search.aws.element84.com/v1"
 MAX_CLOUD = 40            # skip scenes with more than this % cloud
-MAX_SCENES = 10           # use the clearest N scenes per window
 RECENT_DAYS = 40          # "recent" window = last 40 days
-BASE_START_DAYS = 405     # baseline window = 405 to 325 days ago
+BASE_START_DAYS = 405     # baseline window = 405 to 325 days ago (same season last year)
 BASE_END_DAYS = 325
 FOREST_NDVI = 0.6         # pixel counts as forest in baseline if NDVI above this
 NDVI_DROP = -0.25         # NDVI must fall by more than this
 NBR_DROP = -0.20          # NBR must also fall by more than this
-MIN_PATCH_PIXELS = 12     # 12 pixels x 0.04 ha = about 0.5 ha
-PIXEL_HA = 0.04           # 20 m x 20 m = 400 m2 = 0.04 ha
+PIXEL_HA = 0.04           # 20 m pixel; history.py uses it. Real size is computed per area here
 MIN_HA = 0.5              # minimum loss to count as a detection
 CONFIRM_SCENES = 2        # detection must repeat on this many new scene dates
 MIN_VALID_FRACTION = 0.5  # need clear pixels over at least half the area
 ALERT_COOLDOWN_DAYS = 21
+
+
+def pick_resolution(radius_km):
+    """Bigger areas use coarser pixels so memory and run time stay manageable."""
+    if radius_km <= 5:
+        return 20
+    if radius_km <= 15:
+        return 40
+    if radius_km <= 30:
+        return 60
+    return 100
+
+
+def max_scenes_for(radius_km):
+    return 10 if radius_km <= 5 else 30
 
 
 def bbox_from_point(lat, lng, radius_km):
@@ -36,29 +48,29 @@ def utm_crs(lng):
     return f"EPSG:{32600 + zone}"  # Nigeria is entirely in the northern hemisphere
 
 
-def search_items(catalog, bbox, start, end):
+def search_items(catalog, bbox, start, end, max_scenes):
     s = catalog.search(
         collections=["sentinel-2-l2a"],
         bbox=bbox,
         datetime=f"{start:%Y-%m-%dT%H:%M:%SZ}/{end:%Y-%m-%dT%H:%M:%SZ}",
         query={"eo:cloud_cover": {"lt": MAX_CLOUD}},
-        max_items=80,
+        max_items=250,
     )
     items = list(s.items())
     if not items:
         return [], None
     newest = max(i.datetime for i in items)
     items.sort(key=lambda i: i.properties.get("eo:cloud_cover", 100))
-    return items[:MAX_SCENES], newest
+    return items[:max_scenes], newest
 
 
-def build_composite(items, bbox, crs):
-    """Median NDVI and NBR over cloud-free pixels of the given scenes."""
+def build_composite(items, bbox, crs, res):
+    """Median indices and colours over cloud-free pixels of the given scenes."""
     from odc.stac import configure_rio, load
 
     configure_rio(cloud_defaults=True, aws={"aws_unsigned": True})
-    ds = load(items, bands=["red", "nir", "swir22", "scl"], bbox=bbox,
-              resolution=20, crs=crs, groupby="solar_day")
+    ds = load(items, bands=["red", "green", "blue", "nir", "swir22", "scl"], bbox=bbox,
+              resolution=res, crs=crs, groupby="solar_day")
 
     # SCL classes removed: 0 no data, 1 saturated, 3 cloud shadow, 8/9 cloud, 10 cirrus
     clear = ~ds.scl.isin([0, 1, 3, 8, 9, 10])
@@ -68,18 +80,26 @@ def build_composite(items, bbox, crs):
         # Scenes after Jan 2022 carry a -1000 offset: reflectance = (DN - 1000) / 10000
         return ((band.astype("float32") - 1000.0) / 10000.0).clip(min=0).where(valid)
 
-    red, nir, swir = refl(ds.red), refl(ds.nir), refl(ds.swir22)
-    ndvi = ((nir - red) / (nir + red)).where((nir + red) > 0).median("time", skipna=True).values
-    nbr = ((nir - swir) / (nir + swir)).where((nir + swir) > 0).median("time", skipna=True).values
-    return ndvi, nbr
+    red, green, blue = refl(ds.red), refl(ds.green), refl(ds.blue)
+    nir, swir = refl(ds.nir), refl(ds.swir22)
+
+    def med(a):
+        return a.median("time", skipna=True).values
+
+    ndvi = ((nir - red) / (nir + red)).where((nir + red) > 0)
+    nbr = ((nir - swir) / (nir + swir)).where((nir + swir) > 0)
+    return {"ndvi": med(ndvi), "nbr": med(nbr), "red": med(red), "green": med(green),
+            "blue": med(blue), "swir": med(swir), "x": ds.x.values, "y": ds.y.values}
 
 
-def detect_loss(base, recent):
-    """Returns hectares of loss, or None if too little clear imagery."""
+def detect_loss(base, recent, res):
+    """Returns {"ha", "mask", "pixel_ha"}, or None if too little clear imagery."""
     from scipy import ndimage
 
-    b_ndvi, b_nbr = base
-    r_ndvi, r_nbr = recent
+    pixel_ha = res * res / 10000.0
+    min_patch = max(3, int(MIN_HA / pixel_ha))   # 12 pixels at 20 m, 3 pixels at 100 m
+
+    b_ndvi, b_nbr, r_ndvi, r_nbr = base["ndvi"], base["nbr"], recent["ndvi"], recent["nbr"]
     if b_ndvi.shape != r_ndvi.shape:
         return None
     both = (np.isfinite(b_ndvi) & np.isfinite(r_ndvi)
@@ -91,13 +111,37 @@ def detect_loss(base, recent):
             & ((r_nbr - b_nbr) < NBR_DROP))
     labels, n = ndimage.label(loss)
     if n == 0:
-        return 0.0
+        return {"ha": 0.0, "mask": None, "pixel_ha": pixel_ha}
     sizes = ndimage.sum(loss, labels, index=np.arange(1, n + 1))
-    return float(sizes[sizes >= MIN_PATCH_PIXELS].sum()) * PIXEL_HA
+    keep = np.zeros(n + 1, dtype=bool)
+    keep[1:] = sizes >= min_patch
+    return {"ha": float(sizes[sizes >= min_patch].sum()) * pixel_ha,
+            "mask": keep[labels], "pixel_ha": pixel_ha}
 
 
 def maps_link(area):
     return f"https://www.google.com/maps?q={area['lat']},{area['lng']}"
+
+
+def run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newest):
+    """Never lets a failure here block the normal loss alert."""
+    try:
+        from cause import analyze_patches
+
+        info = analyze_patches(area, result["mask"], result["pixel_ha"], base, recent,
+                               catalog, bbox, crs, res)
+    except Exception:
+        log.exception("Cause analysis failed (alerts still work)")
+        return None
+    if not info["patches"]:
+        return None
+    try:
+        from cause import save_patches
+
+        save_patches(area["id"], newest.date().isoformat(), info["patches"], info["vision"])
+    except Exception:
+        log.warning("Could not save patches (is the loss_patches table created?)")
+    return info
 
 
 def check_area(area, manual=False):
@@ -107,9 +151,12 @@ def check_area(area, manual=False):
     aid = area["id"]
     bbox = bbox_from_point(area["lat"], area["lng"], area["radius_km"])
     crs = utm_crs(area["lng"])
+    res = pick_resolution(area["radius_km"])
+    cap = max_scenes_for(area["radius_km"])
     catalog = Client.open(STAC_URL)
 
-    recent_items, newest = search_items(catalog, bbox, now - timedelta(days=RECENT_DAYS), now)
+    recent_items, newest = search_items(
+        catalog, bbox, now - timedelta(days=RECENT_DAYS), now, cap)
     if not recent_items:
         msg = f"No clear Sentinel-2 imagery in the last {RECENT_DAYS} days"
         update_area(aid, status=msg, last_checked=now.isoformat())
@@ -124,7 +171,7 @@ def check_area(area, manual=False):
 
     base_items, _ = search_items(
         catalog, bbox,
-        now - timedelta(days=BASE_START_DAYS), now - timedelta(days=BASE_END_DAYS))
+        now - timedelta(days=BASE_START_DAYS), now - timedelta(days=BASE_END_DAYS), cap)
     if not base_items:
         msg = "No clear baseline imagery found"
         update_area(aid, status=msg, last_checked=now.isoformat())
@@ -132,25 +179,30 @@ def check_area(area, manual=False):
             notify(area["user_id"], f"Check for {area['name']}: {msg}.")
         return
 
-    base = build_composite(base_items, bbox, crs)
-    recent = build_composite(recent_items, bbox, crs)
-    loss_ha = detect_loss(base, recent)
+    base = build_composite(base_items, bbox, crs, res)
+    recent = build_composite(recent_items, bbox, crs, res)
+    result = detect_loss(base, recent, res)
 
-    if loss_ha is None:
+    if result is None:
         msg = "Too much cloud to judge (not enough clear pixels)"
         update_area(aid, status=msg, last_checked=now.isoformat())
         if manual:
             notify(area["user_id"], f"Check for {area['name']}: {msg}.")
         return
 
-    cause = likely_cause(base, recent, bbox) if loss_ha >= MIN_HA else "Unclear"
+    loss_ha = result["ha"]
+    cause = None
+    if loss_ha >= MIN_HA and result["mask"] is not None:
+        cause = run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newest)
+    extra = f"\n{cause['summary']}" if cause else "\nLikely cause: Unclear"
 
     if manual:
         status = f"Manual check: about {loss_ha:.1f} ha possible loss"
         update_area(aid, status=status, last_checked=now.isoformat())
         notify(area["user_id"],
                f"Manual check for {area['name']}: about {loss_ha:.1f} ha of possible "
-               f"forest loss detected (not yet confirmed). Likely cause: {cause}. {maps_link(area)}")
+               f"forest loss detected (not yet confirmed). Analysed at {res} m pixels. "
+               f"{maps_link(area)}{extra}")
         return
 
     pending = int(area.get("pending_count") or 0)
@@ -168,9 +220,10 @@ def check_area(area, manual=False):
                     area["user_id"],
                     f"Forest loss alert: {area['name']}\n"
                     f"About {loss_ha:.1f} ha of possible forest loss, seen on "
-                    f"{CONFIRM_SCENES} recent Sentinel-2 passes.\nLikely cause: {cause}\n{maps_link(area)}\n"
+                    f"{CONFIRM_SCENES} recent Sentinel-2 passes.\n{maps_link(area)}{extra}\n"
                     f"This is an early warning from satellite data, so please verify on the ground.")
-                sb("POST", "alerts", body={"area_id": aid, "loss_ha": loss_ha, "sent": sent, "cause": cause})
+                sb("POST", "alerts", body={"area_id": aid, "loss_ha": loss_ha, "sent": sent,
+                                           "cause": cause["top"] if cause else "Unclear"})
                 status = f"ALERT: about {loss_ha:.1f} ha confirmed"
             pending = 0
     else:
