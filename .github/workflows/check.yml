@@ -28,3 +28,7 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           ENC_SECRET: ${{ secrets.ENC_SECRET }}
           AREA_ID: ${{ github.event.inputs.area_id }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_VISION_MODEL: ${{ secrets.GROQ_VISION_MODEL }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_VISION_MODEL: ${{ secrets.NVIDIA_VISION_MODEL }}
