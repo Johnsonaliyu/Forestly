@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import time
 
 import httpx
 import numpy as np
@@ -13,7 +14,10 @@ from common import log, sb
 
 MAX_PATCHES = 25            # analyse the largest N loss patches per check
 OSM_MAX_RADIUS_KM = 15      # skip OpenStreetMap for very large areas
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+OVERPASS_URLS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",   # public mirror, tried if the first is busy
+]
 
 # Optional vision-model second opinion. Providers are tried in this order, and a provider
 # is used only when BOTH its key and its model id are set (as GitHub Actions secrets).
@@ -82,6 +86,23 @@ def dist_to_points(px, py, pts):
 
 
 # ---------------- context data ----------------
+def _overpass(query):
+    """Tries each Overpass server twice, because the free public servers are often busy."""
+    last = "no response"
+    for url in OVERPASS_URLS:
+        for _ in range(2):
+            try:
+                r = httpx.post(url, data={"data": query}, timeout=60,
+                               headers={"User-Agent": "ForestWatchNigeria/1.0"})
+                if r.status_code == 200:
+                    return r.json()
+                last = f"HTTP {r.status_code}"
+            except Exception as ex:
+                last = type(ex).__name__
+            time.sleep(4)
+    raise RuntimeError(f"Overpass failed ({last})")
+
+
 def fetch_osm(bbox, lat0, lng0):
     """Roads, tracks and named places from OpenStreetMap (free, no key).
     OSM is patchy in rural Nigeria: a missing road does NOT mean there is no road."""
@@ -91,12 +112,8 @@ def fetch_osm(bbox, lat0, lng0):
         f'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|track|service)$"]({s},{w},{n},{e});'
         f'node["place"~"^(city|town|village|hamlet|suburb)$"]({s},{w},{n},{e});'
         ');out geom;')
-    r = httpx.post(OVERPASS_URL, data={"data": query}, timeout=70,
-                   headers={"User-Agent": "ForestWatchNigeria/1.0"})
-    if r.status_code != 200:
-        raise RuntimeError(f"Overpass HTTP {r.status_code}")
     roads, tracks, places = [], [], []
-    for el in r.json().get("elements", []):
+    for el in _overpass(query).get("elements", []):
         if el.get("type") == "node":
             places.append(to_xy(el["lat"], el["lon"], lat0, lng0))
         elif el.get("type") == "way":
