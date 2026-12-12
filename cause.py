@@ -115,12 +115,19 @@ def item_year(item):
     return int(str(item.properties.get("start_datetime", "0"))[:4] or 0)
 
 
-def load_landcover(catalog, bbox, crs, res, shape):
-    """ESA WorldCover codes: 10 trees, 40 cropland, 50 built-up, 60 bare, 80 water."""
+PC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"
+
+
+def load_landcover(bbox, crs, res, shape):
+    """ESA WorldCover (2021) from Microsoft Planetary Computer, free and keyless.
+    Codes: 10 trees, 40 cropland, 50 built-up, 60 bare, 80 water."""
+    import planetary_computer
     from odc.stac import configure_rio, load
+    from pystac_client import Client
 
     configure_rio(cloud_defaults=True, aws={"aws_unsigned": True})
-    items = list(catalog.search(collections=["esa-worldcover"], bbox=bbox).items())
+    pc = Client.open(PC_URL, modifier=planetary_computer.sign_inplace)
+    items = list(pc.search(collections=["esa-worldcover"], bbox=bbox).items())
     if not items:
         return None
     newest = max(item_year(i) for i in items)
@@ -384,7 +391,7 @@ def vision_opinion(base, recent, patch):
 def analyze_patches(area, mask, pixel_ha, base, recent, catalog, bbox, crs, res):
     landcover, osm = None, None
     try:
-        landcover = load_landcover(catalog, bbox, crs, res, mask.shape)
+        landcover = load_landcover(bbox, crs, res, mask.shape)
     except Exception as ex:
         log.warning("Landcover unavailable (%s): %s", type(ex).__name__, str(ex)[:120])
     if area["radius_km"] <= OSM_MAX_RADIUS_KM:
