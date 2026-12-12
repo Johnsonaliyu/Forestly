@@ -15,6 +15,7 @@ BASE_END_DAYS = 325
 FOREST_NDVI = 0.6         # pixel counts as forest in baseline if NDVI above this
 NDVI_DROP = -0.25         # NDVI must fall by more than this
 NBR_DROP = -0.20          # NBR must also fall by more than this
+RECENT_NDVI_MAX = 0.5     # recent NDVI must be below this (a still-green patch is not a clearing)
 PIXEL_HA = 0.04           # 20 m pixel; history.py uses it. Real size is computed per area here
 MIN_HA = 0.5              # minimum loss to count as a detection
 CONFIRM_SCENES = 2        # detection must repeat on this many new scene dates
@@ -108,7 +109,8 @@ def detect_loss(base, recent, res):
         return None
     loss = (both & (b_ndvi > FOREST_NDVI)
             & ((r_ndvi - b_ndvi) < NDVI_DROP)
-            & ((r_nbr - b_nbr) < NBR_DROP))
+            & ((r_nbr - b_nbr) < NBR_DROP)
+            & (r_ndvi < RECENT_NDVI_MAX))
     labels, n = ndimage.label(loss)
     if n == 0:
         return {"ha": 0.0, "mask": None, "pixel_ha": pixel_ha}
