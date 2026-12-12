@@ -7,3 +7,4 @@ rasterio
 pystac-client
 odc-stac
 pillow
+planetary-computer
