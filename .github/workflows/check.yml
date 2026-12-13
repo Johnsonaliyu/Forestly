@@ -32,3 +32,5 @@ jobs:
           GROQ_VISION_MODEL: ${{ secrets.GROQ_VISION_MODEL }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           NVIDIA_VISION_MODEL: ${{ secrets.NVIDIA_VISION_MODEL }}
+          FIRMS_MAP_KEY: ${{ secrets.FIRMS_MAP_KEY }}
+          
