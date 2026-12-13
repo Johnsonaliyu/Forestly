@@ -4,35 +4,48 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Forest Watch Nigeria</title>
+<meta name="theme-color" content="#111111">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=Archivo+Black&display=swap">
 <style>
   *{box-sizing:border-box}
-  body{margin:0;font-family:system-ui,sans-serif;background:#f3f6f1;color:#1d2b1f}
-  header{background:#1f5e2e;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
-  header h1{font-size:18px;margin:0}
-  main{max-width:760px;margin:0 auto;padding:12px}
-  .card{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
-  h2{font-size:16px;margin:0 0 8px}
-  input{width:100%;padding:10px;margin:4px 0 8px;border:1px solid #bbb;border-radius:6px;font-size:16px}
-  input[type=radio],input[type=checkbox]{width:auto;margin:0 6px 0 0}
-  select{padding:8px;font-size:16px;margin:2px;border:1px solid #bbb;border-radius:6px}
-  button{padding:10px 14px;border:0;border-radius:6px;background:#1f5e2e;color:#fff;font-size:15px;margin:2px 4px 2px 0}
-  button.alt{background:#555} button.danger{background:#a33}
-  button.sm{padding:6px 10px;font-size:13px}
-  button.off{background:#e5e7eb;color:#333}
-  #map,#lossMap{height:320px;border-radius:8px;margin:8px 0}
-  .msg{font-size:14px;margin:6px 0}.ok{color:#1f5e2e}.err{color:#b00020}
-  .area{border-top:1px solid #e3e3e3;padding:10px 0}
-  .small{font-size:13px;color:#555}
+  body{margin:0;font-family:"Archivo",system-ui,sans-serif;font-weight:500;background:#3ddc84;color:#111}
+  header{background:#111;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:4px solid #111}
+  header h1{font-family:"Archivo Black","Arial Black",sans-serif;font-weight:400;font-size:22px;margin:0;letter-spacing:-.3px}
+  header button.alt{background:#fff;color:#111;border-color:#fff;margin:0}
+  main{max-width:760px;margin:0 auto;padding:16px 12px}
+  .card{background:#fff;border:3px solid #111;border-radius:0;padding:16px;margin-bottom:18px;box-shadow:6px 6px 0 #111}
+  h2{font-family:"Archivo Black","Arial Black",sans-serif;font-weight:400;font-size:21px;margin:0 0 10px;line-height:1.15}
+  input{width:100%;padding:12px;margin:4px 0 10px;border:3px solid #111;border-radius:0;font:inherit;font-size:16px;background:#fff;color:#111}
+  input:focus,select:focus,button:focus-visible{outline:3px solid #ffd400;outline-offset:0;box-shadow:0 0 0 6px #111}
+  input[type=range]{padding:0;border:0;accent-color:#111;height:32px}
+  input[type=radio],input[type=checkbox]{width:22px;height:22px;margin:0 8px 0 0;padding:0;border:0;accent-color:#111;vertical-align:middle}
+  select{padding:10px;font:inherit;font-size:16px;margin:2px;border:3px solid #111;border-radius:0;background:#fff;color:#111}
+  button{min-height:44px;padding:10px 16px;border:3px solid #111;border-radius:0;background:#00843d;color:#fff;font:inherit;font-weight:700;font-size:15px;margin:3px 6px 3px 0;cursor:pointer}
+  button:active{transform:translate(2px,2px)}
+  button.alt{background:#111} button.danger{background:#c8102e}
+  button.sm{min-height:36px;padding:6px 12px;font-size:14px}
+  button.off{background:#fff;color:#111}
+  #map,#lossMap{height:320px;border:3px solid #111;border-radius:0;margin:10px 0}
+  #lossMap{height:340px}
+  .msg{font-size:14px;font-weight:700;margin:8px 0}.ok{color:#00632d}.err{color:#b00020}
+  .area{border-top:3px solid #111;padding:12px 0}
+  .small{font-size:14px;color:#333}
   .hidden{display:none}
-  ol{padding-left:20px;font-size:14px}
+  ol{padding-left:20px;font-size:14px;line-height:1.5}
   table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}
-  th,td{border-bottom:1px solid #e3e3e3;padding:6px 4px;text-align:left}
+  th,td{border-bottom:2px solid #111;padding:6px 4px;text-align:left}
+  th{font-weight:700}
   canvas{max-width:100%}
-  .modes label{display:inline-block;margin-right:14px;font-size:15px}
-  .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px;vertical-align:middle}
-  .legend span{display:inline-block;margin:0 10px 4px 0;font-size:12px}
-  .prot{color:#b45309;font-weight:600}
+  .modes label{display:inline-flex;align-items:center;margin:0 16px 6px 0;font-size:16px;font-weight:700}
+  .dot{display:inline-block;width:14px;height:14px;border:2px solid #111;margin-right:6px;vertical-align:middle}
+  .legend span{display:inline-block;margin:0 12px 6px 0;font-size:13px;font-weight:700}
+  .prot{background:#ffd400;color:#111;font-weight:700;padding:1px 5px}
+  .leaflet-container{font-family:"Archivo",system-ui,sans-serif}
+  .leaflet-popup-content-wrapper{border-radius:0;border:3px solid #111;box-shadow:4px 4px 0 #111;color:#111}
+  .leaflet-popup-content{margin:12px 14px;font-size:14px;line-height:1.4}
+  .leaflet-popup-tip{border-radius:0;box-shadow:none}
+  .leaflet-bar,.leaflet-bar a{border-radius:0 !important}
 </style>
 </head>
 <body>
@@ -137,6 +150,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script>
+if (window.Chart) { Chart.defaults.font.family = '"Archivo", system-ui, sans-serif'; Chart.defaults.font.weight = 500; Chart.defaults.color = '#111'; }
 let db, map, marker, rect, picked = null, currentUser = null, pollTimer = null;
 let mode = 'circle', drawPts = [], drawGroup = null;
 let histArea = null, histRows = [], histChart = null, histTimer = null;
@@ -145,8 +159,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function say(id, text, ok) { const e = $(id); e.textContent = text; e.className = 'msg ' + (ok ? 'ok' : 'err'); }
 
-const CAUSE_COLOR = { farming: '#d97706', logging_or_road: '#7c3aed', mining: '#6b7280', fire: '#dc2626',
-  settlement_or_infrastructure: '#2563eb', unclear: '#111827' };
+const CAUSE_COLOR = { farming: '#ffb000', logging_or_road: '#a66cff', mining: '#9aa0a6', fire: '#ff3b30',
+  settlement_or_infrastructure: '#3d8bff', unclear: '#ffffff' };
 const CAUSE_LABEL = { farming: 'Farming', logging_or_road: 'Logging or track', mining: 'Mining',
   fire: 'Fire', settlement_or_infrastructure: 'Settlement or infrastructure', unclear: 'Unclear' };
 
@@ -224,7 +238,7 @@ function drawPick() {
   const r = parseFloat($('radius').value);
   if (marker) map.removeLayer(marker); if (rect) map.removeLayer(rect);
   marker = L.marker([picked.lat, picked.lng]).addTo(map);
-  rect = L.rectangle(boxBounds(picked.lat, picked.lng, r), { color: '#1f5e2e' }).addTo(map);
+  rect = L.rectangle(boxBounds(picked.lat, picked.lng, r), { color: '#00843d', weight: 3 }).addTo(map);
 }
 function radiusChanged() { $('radiusLabel').textContent = $('radius').value; drawPick(); }
 
@@ -246,9 +260,9 @@ function polyInfo() {
 }
 function drawPoly() {
   drawGroup.clearLayers();
-  if (drawPts.length >= 3) L.polygon(drawPts, { color: '#1f5e2e', weight: 2 }).addTo(drawGroup);
-  else if (drawPts.length === 2) L.polyline(drawPts, { color: '#1f5e2e' }).addTo(drawGroup);
-  drawPts.forEach(p => L.circleMarker(p, { radius: 5, color: '#1f5e2e', fillOpacity: 1 }).addTo(drawGroup));
+  if (drawPts.length >= 3) L.polygon(drawPts, { color: '#00843d', weight: 3 }).addTo(drawGroup);
+  else if (drawPts.length === 2) L.polyline(drawPts, { color: '#00843d', weight: 3 }).addTo(drawGroup);
+  drawPts.forEach(p => L.circleMarker(p, { radius: 6, color: '#111', weight: 2, fillColor: '#ffd400', fillOpacity: 1 }).addTo(drawGroup));
   polyInfo();
 }
 function undoPoint() { drawPts.pop(); drawPoly(); }
@@ -347,9 +361,9 @@ async function openLoss(a) {
 function closeLoss() { $('lossCard').classList.add('hidden'); lossArea = null; }
 
 function patchStyle(p) {
-  const c = CAUSE_COLOR[p.cause] || '#111827';
-  if (p.feedback === 'false_alarm') return { color: '#9ca3af', weight: 2, dashArray: '4 4', fillOpacity: 0.08 };
-  return { color: c, weight: p.feedback === 'real' ? 4 : 2, fillColor: c, fillOpacity: 0.45 };
+  const c = CAUSE_COLOR[p.cause] || '#ffffff';
+  if (p.feedback === 'false_alarm') return { color: '#555', weight: 2, dashArray: '4 4', fillColor: '#999', fillOpacity: 0.15 };
+  return { color: '#111', weight: p.feedback === 'real' ? 5 : 2, fillColor: c, fillOpacity: 0.7 };
 }
 function patchPopup(p) {
   return `<b>Patch #${p.patch_no}</b>: ${Number(p.area_ha).toFixed(2)} ha<br>
@@ -361,7 +375,7 @@ function patchPopup(p) {
 function drawLoss() {
   const a = lossArea; if (!a) return;
   lossGroup.clearLayers();
-  const outline = { color: '#1f5e2e', weight: 2, dashArray: '6 4', fill: false };
+  const outline = { color: '#111', weight: 3, dashArray: '8 6', fill: false };
   if (a.polygon && a.polygon.length) L.polygon(a.polygon.map(p => [p[1], p[0]]), outline).addTo(lossGroup);
   else L.rectangle(boxBounds(a.lat, a.lng, a.radius_km), outline).addTo(lossGroup);
   const bounds = lossGroup.getBounds();
@@ -375,7 +389,7 @@ function drawLoss() {
   lossMap.fitBounds(bounds, { padding: [20, 20] });
   const used = [...new Set(lossData.map(p => p.cause))];
   $('lossLegend').innerHTML = used.map(c =>
-    `<span><i class="dot" style="background:${CAUSE_COLOR[c] || '#111827'}"></i>${esc(CAUSE_LABEL[c] || c)}</span>`).join('');
+    `<span><i class="dot" style="background:${CAUSE_COLOR[c] || '#ffffff'}"></i>${esc(CAUSE_LABEL[c] || c)}</span>`).join('');
   renderPatchList();
 }
 function renderPatchList() {
@@ -384,7 +398,7 @@ function renderPatchList() {
   box.innerHTML = '';
   lossData.forEach(p => {
     const d = document.createElement('div'); d.className = 'area';
-    d.innerHTML = `<i class="dot" style="background:${CAUSE_COLOR[p.cause] || '#111827'}"></i>
+    d.innerHTML = `<i class="dot" style="background:${CAUSE_COLOR[p.cause] || '#ffffff'}"></i>
       <b>#${p.patch_no}</b> ${Number(p.area_ha).toFixed(2)} ha, ${esc(CAUSE_LABEL[p.cause] || p.cause)} (${esc(p.confidence || '')})
       ${p.protected_area ? '<br><span class="small prot">' + esc(p.protected_area) + '</span>' : ''}<br>`;
     const zoom = document.createElement('button'); zoom.textContent = 'Zoom'; zoom.className = 'alt sm';
@@ -467,8 +481,8 @@ function renderHistory() {
   histChart = new Chart($('histChart'), {
     type: 'line',
     data: { labels: years, datasets: [
-      { label: 'Hansen (tree cover 30%+)', data: hv, borderColor: '#1f5e2e', backgroundColor: '#1f5e2e', spanGaps: false, tension: 0.2, pointRadius: 2 },
-      { label: 'Sentinel-2 (NDVI > 0.6)', data: sv, borderColor: '#d97706', backgroundColor: '#d97706', spanGaps: false, tension: 0.2, pointRadius: 3 } ] },
+      { label: 'Hansen (tree cover 30%+)', data: hv, borderColor: '#00843d', backgroundColor: '#00843d', borderWidth: 3, spanGaps: false, tension: 0.2, pointRadius: 3 },
+      { label: 'Sentinel-2 (NDVI > 0.6)', data: sv, borderColor: '#111', backgroundColor: '#111', borderWidth: 3, borderDash: [8, 5], spanGaps: false, tension: 0.2, pointRadius: 4, pointStyle: 'rectRot' } ] },
     options: { responsive: true, scales: { y: { title: { display: true, text: label } } } }
   });
   const opts = years.map(y => `<option>${y}</option>`).join('');
@@ -526,4 +540,3 @@ async function disconnectTelegram() {
 boot();
 </script>
 </body>
-</html>
