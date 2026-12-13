@@ -63,15 +63,45 @@ def tg(token, method, **payload):
         raise RuntimeError("Telegram request failed") from None
 
 
-def notify(user_id, text):
-    rows = sb("GET", "telegram_connections",
-              {"user_id": f"eq.{user_id}", "select": "bot_token_enc,chat_id"})
-    if not rows:
+def _connection(user_id):
+    """The user's Telegram row. Falls back if the webhook_enabled column does not exist yet."""
+    for cols in ("bot_token_enc,chat_id,webhook_enabled", "bot_token_enc,chat_id"):
+        try:
+            rows = sb("GET", "telegram_connections", {"user_id": f"eq.{user_id}", "select": cols})
+            return rows[0] if rows else None
+        except RuntimeError:
+            continue
+    return None
+
+
+def notify(user_id, text, buttons=None):
+    """Sends a message. Buttons (an inline keyboard) are only attached when the user has
+    turned on alert buttons, because their taps need the webhook to be set up."""
+    conn = _connection(user_id)
+    if not conn:
         return False
     try:
-        token = fernet.decrypt(rows[0]["bot_token_enc"].encode()).decode()
-        res = tg(token, "sendMessage", chat_id=rows[0]["chat_id"], text=text)
+        token = fernet.decrypt(conn["bot_token_enc"].encode()).decode()
+        payload = {"chat_id": conn["chat_id"], "text": text}
+        if buttons and conn.get("webhook_enabled"):
+            payload["reply_markup"] = {"inline_keyboard": buttons}
+        res = tg(token, "sendMessage", **payload)
         return bool(res.get("ok"))
     except Exception:
         log.warning("Could not send Telegram message for user %s", user_id)
+        return False
+
+
+def notify_photo(user_id, png, caption=""):
+    conn = _connection(user_id)
+    if not conn:
+        return False
+    try:
+        token = fernet.decrypt(conn["bot_token_enc"].encode()).decode()
+        r = httpx.post(f"https://api.telegram.org/bot{token}/sendPhoto", timeout=60,
+                       data={"chat_id": conn["chat_id"], "caption": caption[:1000]},
+                       files={"photo": ("before_after.png", png, "image/png")})
+        return bool(r.json().get("ok"))
+    except Exception:
+        log.warning("Could not send Telegram photo for user %s", user_id)
         return False
