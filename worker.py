@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from common import log, notify, parse_ts, sb, update_area
+import geo
+from common import log, notify, notify_photo, parse_ts, sb, update_area
 
 # ---------- Detection settings (tune these) ----------
 STAC_URL = "https://earth-search.aws.element84.com/v1"
@@ -93,7 +94,27 @@ def build_composite(items, bbox, crs, res):
             "blue": med(blue), "swir": med(swir), "x": ds.x.values, "y": ds.y.values}
 
 
-def detect_loss(base, recent, res):
+def polygon_mask(area, x, y, crs):
+    """True for pixels inside the user's drawn boundary; None for pin-and-radius areas."""
+    ring = geo.area_ring(area)
+    if not ring:
+        return None
+    from rasterio.warp import transform
+
+    xs, ys = transform("EPSG:4326", crs, [p[0] for p in ring], [p[1] for p in ring])
+    px = np.asarray(x, dtype="float64")[None, :]
+    py = np.asarray(y, dtype="float64")[:, None]
+    inside = np.zeros((len(y), len(x)), dtype=bool)
+    j = len(xs) - 1
+    for i in range(len(xs)):
+        xi, yi, xj, yj = xs[i], ys[i], xs[j], ys[j]
+        if yi != yj:
+            inside ^= ((yi > py) != (yj > py)) & (px < (xj - xi) * (py - yi) / (yj - yi) + xi)
+        j = i
+    return inside
+
+
+def detect_loss(base, recent, res, inside=None):
     """Returns {"ha", "mask", "pixel_ha"}, or None if too little clear imagery."""
     from scipy import ndimage
 
@@ -105,7 +126,11 @@ def detect_loss(base, recent, res):
         return None
     both = (np.isfinite(b_ndvi) & np.isfinite(r_ndvi)
             & np.isfinite(b_nbr) & np.isfinite(r_nbr))
-    if both.mean() < MIN_VALID_FRACTION:
+    total = both.size
+    if inside is not None and inside.shape == both.shape:
+        both &= inside
+        total = int(inside.sum())
+    if total == 0 or both.sum() / total < MIN_VALID_FRACTION:
         return None
     loss = (both & (b_ndvi > FOREST_NDVI)
             & ((r_ndvi - b_ndvi) < NDVI_DROP)
@@ -137,13 +162,28 @@ def run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newe
         return None
     if not info["patches"]:
         return None
+    info["ids"] = {}
     try:
         from cause import save_patches
 
-        save_patches(area["id"], newest.date().isoformat(), info["patches"], info["vision"])
+        info["ids"] = save_patches(area["id"], newest.date().isoformat(), info["patches"], info["vision"])
     except Exception:
-        log.warning("Could not save patches (is the loss_patches table created?)")
+        log.warning("Could not save patches (are the new Supabase columns created?)")
     return info
+
+
+def send_alert(area, text, cause):
+    """Sends the text (with Real / False alarm buttons) and then the before/after picture."""
+    buttons = None
+    if cause and cause.get("ids"):
+        from cause import feedback_buttons
+
+        buttons = feedback_buttons(cause["patches"], cause["ids"])
+    sent = notify(area["user_id"], text, buttons)
+    if sent and cause and cause.get("image"):
+        notify_photo(area["user_id"], cause["image"],
+                     "BEFORE (left) and AFTER (right). The red outline is the detected loss.")
+    return sent
 
 
 def check_area(area, manual=False):
@@ -151,7 +191,7 @@ def check_area(area, manual=False):
 
     now = datetime.now(timezone.utc)
     aid = area["id"]
-    bbox = bbox_from_point(area["lat"], area["lng"], area["radius_km"])
+    bbox = geo.area_bbox(area)
     crs = utm_crs(area["lng"])
     res = pick_resolution(area["radius_km"])
     cap = max_scenes_for(area["radius_km"])
@@ -183,7 +223,8 @@ def check_area(area, manual=False):
 
     base = build_composite(base_items, bbox, crs, res)
     recent = build_composite(recent_items, bbox, crs, res)
-    result = detect_loss(base, recent, res)
+    inside = polygon_mask(area, recent["x"], recent["y"], crs)
+    result = detect_loss(base, recent, res, inside)
 
     if result is None:
         msg = "Too much cloud to judge (not enough clear pixels)"
@@ -201,10 +242,10 @@ def check_area(area, manual=False):
     if manual:
         status = f"Manual check: about {loss_ha:.1f} ha possible loss"
         update_area(aid, status=status, last_checked=now.isoformat())
-        notify(area["user_id"],
-               f"Manual check for {area['name']}: about {loss_ha:.1f} ha of possible "
-               f"forest loss detected (not yet confirmed). Analysed at {res} m pixels. "
-               f"{maps_link(area)}{extra}")
+        send_alert(area,
+                   f"Manual check for {area['name']}: about {loss_ha:.1f} ha of possible "
+                   f"forest loss detected (not yet confirmed). Analysed at {res} m pixels. "
+                   f"{maps_link(area)}{extra}", cause)
         return
 
     pending = int(area.get("pending_count") or 0)
@@ -218,14 +259,19 @@ def check_area(area, manual=False):
                 "detected_at": f"gte.{(now - timedelta(days=ALERT_COOLDOWN_DAYS)).isoformat()}",
                 "select": "id", "limit": "1"})
             if not recent_alert:
-                sent = notify(
-                    area["user_id"],
+                sent = send_alert(
+                    area,
                     f"Forest loss alert: {area['name']}\n"
                     f"About {loss_ha:.1f} ha of possible forest loss, seen on "
-                    f"{CONFIRM_SCENES} recent Sentinel-2 passes.\n{maps_link(area)}{extra}\n"
-                    f"This is an early warning from satellite data, so please verify on the ground.")
-                sb("POST", "alerts", body={"area_id": aid, "loss_ha": loss_ha, "sent": sent,
-                                           "cause": cause["top"] if cause else "Unclear"})
+                    f"{CONFIRM_SCENES} recent Sentinel-2 passes.\n{maps_link(area)}{extra}"
+                    + ("" if cause else "\nThis is an early warning from satellite data, "
+                       "so please verify on the ground."),
+                    cause)
+                row = {"area_id": aid, "loss_ha": loss_ha, "sent": sent,
+                       "cause": cause["top"] if cause else "Unclear"}
+                if cause and cause.get("protected"):
+                    row["protected_area"] = cause["protected"]
+                sb("POST", "alerts", body=row)
                 status = f"ALERT: about {loss_ha:.1f} ha confirmed"
             pending = 0
     else:
@@ -265,3 +311,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+        
