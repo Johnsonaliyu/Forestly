@@ -342,10 +342,10 @@ async function openLoss(a) {
   $('lossTitle').textContent = 'Detected loss: ' + a.name;
   $('lossMsg').textContent = '';
   if (!lossMap) {
-    lossMap = L.map('lossMap');
+    lossMap = L.map('lossMap').setView([9.08, 8.68], 6);     // start on Nigeria so tiles load at once
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(lossMap);
-    lossGroup = L.layerGroup().addTo(lossMap);
+    lossGroup = L.featureGroup().addTo(lossMap);              // a feature group, so it can report its bounds
   }
   $('lossCard').scrollIntoView({ behavior: 'smooth' });
   setTimeout(() => lossMap.invalidateSize(), 150);
@@ -356,7 +356,7 @@ async function openLoss(a) {
       ? `Patches from the satellite pass of ${d.scene_date}. Tap a patch to see why it was flagged.`
       : 'No detected loss saved yet. Press "Check now" on this area, and patches appear here when loss is found.';
   } catch (e) { say('lossMsg', e.message, false); }
-  drawLoss();
+  try { drawLoss(); } catch (e) { say('lossMsg', 'Could not draw the map: ' + e.message, false); }
 }
 function closeLoss() { $('lossCard').classList.add('hidden'); lossArea = null; }
 
@@ -540,3 +540,4 @@ async function disconnectTelegram() {
 boot();
 </script>
 </body>
+</html>
