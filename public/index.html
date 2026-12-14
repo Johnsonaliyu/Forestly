@@ -55,6 +55,8 @@
   .hc-note small{font-size:12.5px;color:#55584f}
   .hc-chart{background:#fff;border:1px solid #d6d3c7;padding:10px 8px 8px;margin:12px 0}
   .hc-chart svg{display:block;width:100%;height:auto;font-family:inherit}
+  .hc-cap{font-size:13px;font-weight:700;color:#1b2a1f;margin:4px 4px 2px}
+  .hc-cap.second{margin-top:14px;padding-top:10px;border-top:1px solid #e6e3d8}
   .hc-src{font-size:12.5px;color:#55584f;text-align:center;margin-top:6px}
   button.hc-solid,button.hc-outline{border:2px solid #1f4d2f;box-shadow:none}
   button.hc-solid{background:#1f4d2f;color:#fff}
@@ -155,7 +157,10 @@
         <small id="histLabel"></small>
       </div>
       <div class="hc-chart">
+        <div class="hc-cap">Forest remaining</div>
         <div id="histChart"></div>
+        <div class="hc-cap second">Forest lost each year</div>
+        <div id="histBars"></div>
         <div class="hc-src">Source: Hansen Global Forest Change, tree cover of 30% or more.</div>
       </div>
     </div>
@@ -515,13 +520,40 @@ function buildChart(rows, f) {
     const xd = X(dp.y), yd = Y(dp.v);
     const text = `${dp.y}: about ${fmtHa(f.biggest_ha)} ha lost`, w = text.length * 5.9 + 14;
     const cx = xd + 10 + w > W - R ? xd - 10 - w : xd + 10;
-    const cy = yd - 34 < T ? yd + 10 : yd - 34;
+    const left = xd + 10 + w > W - R;
+    const cy = left || yd - 34 < T ? Math.min(yd + 12, H - B - 24) : yd - 34;
     g += `<line x1="${xd}" x2="${xd}" y1="${T}" y2="${Y(0)}" stroke="#e0a000" stroke-width="1.5" stroke-dasharray="4 4"/>`
       + `<rect x="${cx}" y="${cy}" width="${w}" height="22" fill="#f0a30a"/>`
       + `<text x="${cx + 7}" y="${cy + 15}" font-size="11" font-weight="600" fill="#1b2a1f">${text}</text>`
       + `<circle cx="${xd}" cy="${yd}" r="6" fill="#f0a30a" stroke="#1f4d2f" stroke-width="2"/>`;
   }
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Forest area in hectares by year, ${y0} to ${y1}">${g}</svg>`;
+}
+
+function buildBars(rows, f) {
+  const bars = rows.filter(r => r.loss_ha != null).map(r => ({ y: r.year, v: Math.max(0, r.loss_ha) }));
+  if (bars.length < 2) return '';
+  const y0 = bars[0].y, y1 = bars[bars.length - 1].y;
+  const { top, step } = niceScale(Math.max(...bars.map(b => b.v)));
+  const ticks = []; for (let t = 0; t <= top + step / 100; t += step) ticks.push(+t.toFixed(4));
+  const labels = ticks.map((t, i) => fmtTick(t, step) + (i === ticks.length - 1 ? ' ha' : ''));
+  const W = 360, H = 190, R = 14, T = 12, B = 28;
+  const L = 14 + 6.6 * Math.max(...labels.map(l => l.length));
+  const slot = (W - L - R) / bars.length, bw = Math.max(2, slot * 0.68);
+  const X = y => L + (y - y0 + 0.5) * slot;
+  const Y = v => T + (1 - v / top) * (H - T - B);
+  let g = '';
+  ticks.forEach((t, i) => {
+    g += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="${t === 0 ? '#bdb9a8' : '#e6e3d8'}" stroke-width="1"/>`
+      + `<text x="${L - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="#55584f">${labels[i]}</text>`;
+  });
+  const xt = []; for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) xt.push(y);
+  xt.forEach(y => { g += `<text x="${X(y)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#55584f">${y}</text>`; });
+  bars.forEach(b => {
+    const big = f && b.y === f.biggest_year, h = Math.max(b.v > 0 ? 1 : 0, Y(0) - Y(b.v));
+    g += `<rect x="${(X(b.y) - bw / 2).toFixed(1)}" y="${(Y(0) - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${big ? '#f0a30a' : '#4f8a5e'}"/>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Forest lost each year in hectares, ${y0} to ${y1}">${g}</svg>`;
 }
 
 function renderHistory(summary, byAi) {
@@ -541,6 +573,7 @@ function renderHistory(summary, byAi) {
   $('histSummary').textContent = summary;
   $('histLabel').textContent = (byAi ? 'AI-written' : 'Written') + ' from the figures above. Please verify on the ground.';
   $('histChart').innerHTML = buildChart(histRows, f);
+  $('histBars').innerHTML = buildBars(histRows, f);
 
   const years = histRows.map(r => r.year);
   const fr = $('yFrom'), to = $('yTo'), pf = +fr.value, pt = +to.value;
