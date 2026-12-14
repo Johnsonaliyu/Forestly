@@ -1,23 +1,22 @@
+import json
 import math
 import os
+import re
 import uuid
-import warnings
 from datetime import datetime, timezone
 
+import httpx
 import numpy as np
 
 from common import log, sb, update_area
-from worker import FOREST_NDVI, PIXEL_HA, STAC_URL, bbox_from_point, utm_crs
+from cause import GROQ_URL
+from worker import bbox_from_point
 
 HANSEN_VERSIONS = [v.strip() for v in
                    os.getenv("HANSEN_VERSIONS", "GFC-2025-v1.13,GFC-2024-v1.12").split(",")]
 HANSEN_BASE = "https://storage.googleapis.com/earthenginepartners-hansen"
 TREE_THRESHOLD = int(os.getenv("TREE_THRESHOLD", "30"))  # tree cover % counted as forest
 UNITS = 4000          # Hansen pixel = 1/4000 degree (about 27.8 m)
-S2_FIRST_YEAR = 2019
-S2_MAX_CLOUD = 50
-S2_MAX_SCENES = 12
-S2_MIN_VALID_PCT = 60  # a season needs clear pixels over this % of the area
 
 
 def clean(x):
@@ -119,92 +118,40 @@ def hansen_history(area):
     return rows, version, last_year
 
 
-# ---------------- Sentinel-2 ----------------
-def offset_of(item):
-    # Scenes processed with baseline 04.00 or later (from Jan 2022) carry a -1000 offset
-    try:
-        return 1000.0 if float(item.properties.get("s2:processing_baseline", "04.00")) >= 4.0 else 0.0
-    except ValueError:
-        return 1000.0
+# ---------------- plain-language summary ----------------
+def facts_of(rows):
+    first, last = rows[0], rows[-1]
+    big = max(rows[1:], key=lambda r: r["loss_ha"] or 0)
+    a, b = first["forest_ha"], last["forest_ha"]
+    return {"first_year": first["year"], "first_ha": round(a, 1), "last_year": last["year"],
+            "last_ha": round(b, 1), "percent_lost": round(100 * (a - b) / a) if a else 0,
+            "biggest_loss_year": big["year"], "biggest_loss_ha": round(big["loss_ha"] or 0, 1),
+            "loss_last_5_years_ha": round(sum(r["loss_ha"] or 0 for r in rows[-5:]), 1)}
 
 
-def s2_year(catalog, area, bbox, crs, year):
-    from odc.stac import configure_rio, load
-
-    configure_rio(cloud_defaults=True, aws={"aws_unsigned": True})
-    start = datetime(year - 1, 11, 1, tzinfo=timezone.utc)
-    end = datetime(year, 3, 1, tzinfo=timezone.utc)
-    search = catalog.search(
-        collections=["sentinel-2-l2a"], bbox=bbox,
-        datetime=f"{start:%Y-%m-%dT%H:%M:%SZ}/{end:%Y-%m-%dT%H:%M:%SZ}",
-        query={"eo:cloud_cover": {"lt": S2_MAX_CLOUD}}, max_items=150)
-    items = list(search.items())
-    items.sort(key=lambda i: i.properties.get("eo:cloud_cover", 100))
-    items = items[:S2_MAX_SCENES]
-
-    base = {"area_id": area["id"], "source": "sentinel2", "year": year,
-            "forest_ha": None, "forest_pct": None, "loss_ha": None,
-            "valid_pct": None, "scenes": len(items), "note": None}
-    if not items:
-        base["note"] = "no clear scenes"
-        return base
-
-    groups = {0.0: [], 1000.0: []}
-    for it in items:
-        groups[offset_of(it)].append(it)
-
-    stacks = []
-    for off, grp in groups.items():
-        if not grp:
-            continue
-        ds = load(grp, bands=["red", "nir", "scl"], bbox=bbox, resolution=20,
-                  crs=crs, groupby="solar_day")
-        # SCL classes removed: 0 no data, 1 saturated, 3 shadow, 8/9 cloud, 10 cirrus
-        clear = ~ds.scl.isin([0, 1, 3, 8, 9, 10])
-        valid = clear & (ds.red > 0) & (ds.nir > 0)
-        red = ((ds.red.astype("float32") - off) / 10000.0).clip(min=0).where(valid)
-        nir = ((ds.nir.astype("float32") - off) / 10000.0).clip(min=0).where(valid)
-        ndvi = ((nir - red) / (nir + red)).where((nir + red) > 0)
-        stacks.append(ndvi.values)
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        med = np.nanmedian(np.concatenate(stacks, axis=0), axis=0)
-        finite = np.isfinite(med)
-        valid_pct = 100.0 * float(finite.mean())
-        base["valid_pct"] = clean(valid_pct)
-        if valid_pct < S2_MIN_VALID_PCT:
-            base["note"] = f"only {valid_pct:.0f}% clear pixels"
-            return base
-        forest_pct = 100.0 * float((med[finite] > FOREST_NDVI).mean())
-    base["forest_pct"] = clean(forest_pct)
-    base["forest_ha"] = clean(forest_pct / 100.0 * med.size * PIXEL_HA)
-    return base
-
-
-def sentinel2_history(area):
-    from pystac_client import Client
-
-    bbox = bbox_from_point(area["lat"], area["lng"], area["radius_km"])
-    crs = utm_crs(area["lng"])
-    catalog = Client.open(STAC_URL)
-    now = datetime.now(timezone.utc)
-    rows, ok = [], 0
-    for year in range(S2_FIRST_YEAR, now.year + 1):
-        if datetime(year, 3, 1, tzinfo=timezone.utc) > now:
-            break  # that season is not finished yet
+def summary_of(rows):
+    f = facts_of(rows)
+    key = os.getenv("GROQ_API_KEY", "").strip()
+    model = (os.getenv("GROQ_TEXT_MODEL") or os.getenv("GROQ_VISION_MODEL") or "").strip()
+    if key and model:
+        prompt = ("Explain these forest cover figures in 3 or 4 plain sentences. Use only these numbers. "
+                  "Say that the data alone cannot prove the cause. Mention that the Hansen dataset "
+                  "counts plantations as forest. Reply with the sentences only.\n" + json.dumps(f))
         try:
-            row = s2_year(catalog, area, bbox, crs, year)
+            r = httpx.post(GROQ_URL, timeout=60, headers={"Authorization": f"Bearer {key}"},
+                           json={"model": model, "temperature": 0, "max_tokens": 600,
+                                 "messages": [{"role": "user", "content": prompt}]})
+            r.raise_for_status()
+            text = r.json()["choices"][0]["message"]["content"] or ""
+            text = re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.S).strip()
+            if text:
+                return text[:900]
         except Exception as ex:
-            log.warning("Sentinel-2 %s failed: %s", year, type(ex).__name__)
-            row = {"area_id": area["id"], "source": "sentinel2", "year": year,
-                   "forest_ha": None, "forest_pct": None, "loss_ha": None,
-                   "valid_pct": None, "scenes": None, "note": "error"}
-        if row["forest_ha"] is not None:
-            ok += 1
-        rows.append(row)
-        log.info("Sentinel-2 %s: %s", year, row["forest_ha"])
-    return rows, ok
+            log.warning("Summary failed: %s", type(ex).__name__)
+    return (f"Forest went from about {f['first_ha']} ha in {f['first_year']} to {f['last_ha']} ha in "
+            f"{f['last_year']} ({f['percent_lost']}% lost). The biggest drop was in {f['biggest_loss_year']}, "
+            f"about {f['biggest_loss_ha']} ha. The data alone cannot show the cause, "
+            "and plantations count as forest.")
 
 
 def main():
@@ -220,16 +167,13 @@ def main():
         hrows, version, last_year = hansen_history(area)
         save_rows(hrows)
         parts.append(f"Hansen 2000-{last_year}")
+        try:
+            update_area(area_id, history_summary=summary_of(hrows))
+        except Exception:
+            log.warning("Could not save the summary (is the history_summary column created?)")
     except Exception:
         log.exception("Hansen failed")
         parts.append("Hansen unavailable")
-    try:
-        srows, ok = sentinel2_history(area)
-        save_rows(srows)
-        parts.append(f"Sentinel-2 {ok} of {len(srows)} seasons usable")
-    except Exception:
-        log.exception("Sentinel-2 failed")
-        parts.append("Sentinel-2 failed")
     failed = all("unavailable" in p or "failed" in p for p in parts)
     status = "Analysis failed, try again" if failed else "Ready: " + "; ".join(parts)
     update_area(area_id, history_status=status,
@@ -246,3 +190,4 @@ if __name__ == "__main__":
                         history_updated=datetime.now(timezone.utc).isoformat())
         except Exception:
             pass
+      
