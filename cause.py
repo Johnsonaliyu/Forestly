@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 import math
 import os
@@ -7,8 +8,9 @@ import time
 
 import httpx
 import numpy as np
+from scipy import ndimage
 
-import gee
+import firms
 import geo
 from common import log, sb
 
@@ -128,6 +130,198 @@ def fetch_osm(bbox, lat0, lng0):
             "places": np.array(places, dtype="float64").reshape(-1, 2)}
 
 
+def item_year(item):
+    if item.datetime:
+        return item.datetime.year
+    return int(str(item.properties.get("start_datetime", "0"))[:4] or 0)
+
+
+PC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"
+
+
+def load_landcover(bbox, crs, res, shape):
+    """ESA WorldCover (2021) from Microsoft Planetary Computer, free and keyless.
+    Codes: 10 trees, 40 cropland, 50 built-up, 60 bare, 80 water."""
+    import planetary_computer
+    from odc.stac import configure_rio, load
+    from pystac_client import Client
+
+    configure_rio(cloud_defaults=True, aws={"aws_unsigned": True})
+    pc = Client.open(PC_URL, modifier=planetary_computer.sign_inplace)
+    items = list(pc.search(collections=["esa-worldcover"], bbox=bbox).items())
+    if not items:
+        return None
+    newest = max(item_year(i) for i in items)
+    items = [i for i in items if item_year(i) == newest]
+    ds = load(items, bands=["map"], bbox=bbox, resolution=res, crs=crs, resampling="nearest")
+    arr = ds["map"].values
+    arr = arr[0] if arr.ndim == 3 else arr
+    return arr if arr.shape == shape else None
+
+
+# ---------------- patch outlines ----------------
+def trace_rings(mask):
+    """Outlines of a boolean patch mask as lists of (col, row) pixel-corner vertices.
+    Outer boundaries have positive area, holes negative."""
+    rows, cols = np.nonzero(mask)
+    cells = set(zip(rows.tolist(), cols.tolist()))
+    nxt = {}
+
+    def add(a, b):
+        nxt.setdefault(a, []).append(b)
+
+    for r, c in cells:
+        if (r - 1, c) not in cells:
+            add((c, r), (c + 1, r))
+        if (r, c + 1) not in cells:
+            add((c + 1, r), (c + 1, r + 1))
+        if (r + 1, c) not in cells:
+            add((c + 1, r + 1), (c, r + 1))
+        if (r, c - 1) not in cells:
+            add((c, r + 1), (c, r))
+    loops = []
+    while nxt:
+        start = next(iter(nxt))
+        loop, cur = [start], start
+        while True:
+            outs = nxt.get(cur)
+            if not outs:
+                break
+            step = outs.pop()
+            if not outs:
+                del nxt[cur]
+            if step == start:
+                break
+            loop.append(step)
+            cur = step
+        if len(loop) >= 3:
+            loops.append(loop)
+    return loops
+
+
+def simplify_loop(loop):
+    """Drops vertices that sit on a straight line."""
+    out, n = [], len(loop)
+    for i in range(n):
+        a, b, c = loop[i - 1], loop[i], loop[(i + 1) % n]
+        if (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) != 0:
+            out.append(b)
+    return out
+
+
+def loop_area(loop):
+    s = 0.0
+    for i in range(len(loop)):
+        x1, y1 = loop[i]
+        x2, y2 = loop[(i + 1) % len(loop)]
+        s += x1 * y2 - x2 * y1
+    return s / 2.0
+
+
+# ---------------- patch features ----------------
+def extract_patches(mask, pixel_ha, base, recent, crs, res, landcover):
+    from rasterio.warp import transform
+
+    H, W = mask.shape
+    labels, n = ndimage.label(mask)
+    if n == 0:
+        return []
+    sizes = ndimage.sum(mask, labels, np.arange(1, n + 1))
+    slices = ndimage.find_objects(labels)
+    order = np.argsort(sizes)[::-1][:MAX_PATCHES]
+    nbr_change = recent["nbr"] - base["nbr"]
+    pad = max(2, int(round(300.0 / res)))        # look 300 m around each patch
+    gx, gy = recent["x"], recent["y"]
+    dx = float(gx[1] - gx[0]) if len(gx) > 1 else float(res)
+    dy = float(gy[1] - gy[0]) if len(gy) > 1 else -float(res)
+    x0, y0 = float(gx[0]) - dx / 2.0, float(gy[0]) - dy / 2.0   # outer corner of pixel (0, 0)
+    patches, xs, ys, proj_rings = [], [], [], []
+
+    for rank, k in enumerate(order, start=1):
+        lab = k + 1
+        sl = slices[k]
+        r1, r2 = max(0, sl[0].start - pad), min(H, sl[0].stop + pad)
+        c1, c2 = max(0, sl[1].start - pad), min(W, sl[1].stop + pad)
+        sub_labels = labels[r1:r2, c1:c2]
+        sub = sub_labels == lab
+        local = labels[sl] == lab
+        rows, cols = np.nonzero(local)
+        rr, cc = rows + sl[0].start, cols + sl[1].start
+        h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+
+        # elongation from the spread of the pixel coordinates (works for diagonal lines too)
+        if rr.size >= 3:
+            ev = np.sort(np.linalg.eigvalsh(np.cov(np.vstack([rr, cc]))))
+            elong = min(50.0, math.sqrt(max(ev[1], 1e-6) / max(ev[0], 1e-6)))
+        else:
+            elong = 1.0
+
+        def mean_of(arr):
+            v = arr[rr, cc]
+            v = v[np.isfinite(v)]
+            return float(v.mean()) if v.size else None
+
+        crop_ring = built_ring = tree_ring = water_ring = prev_crop = prev_tree = None
+        if landcover is not None:
+            ring = ndimage.binary_dilation(sub, iterations=pad) & (sub_labels == 0)
+            lc_ring = landcover[r1:r2, c1:c2][ring]
+            if lc_ring.size:
+                crop_ring = float((lc_ring == 40).mean())
+                built_ring = float((lc_ring == 50).mean())
+                tree_ring = float((lc_ring == 10).mean())
+                water_ring = float((lc_ring == 80).mean())
+            lc_in = landcover[rr, cc]
+            prev_crop = float((lc_in == 40).mean())
+            prev_tree = float((lc_in == 10).mean())
+
+        ci, cj = int(rr.mean()), int(cc.mean())
+        xs.append(float(gx[cj]))
+        ys.append(float(gy[ci]))
+
+        # outline in projected coordinates (outer boundaries only, holes are ignored)
+        rings = []
+        for loop in trace_rings(local):
+            if loop_area(loop) > 0:
+                loop = simplify_loop(loop)
+                rings.append([(x0 + (c + sl[1].start) * dx, y0 + (r + sl[0].start) * dy) for c, r in loop])
+        proj_rings.append(rings)
+
+        patches.append({
+            "rank": rank, "area_ha": float(sizes[k] * pixel_ha), "pixels": int(sizes[k]),
+            "elong": elong, "fill": float(rr.size / (h * w)),
+            "ndvi_before": mean_of(base["ndvi"]), "ndvi_after": mean_of(recent["ndvi"]),
+            "nbr_drop": mean_of(nbr_change),
+            "swir_after": mean_of(recent["swir"]), "red_after": mean_of(recent["red"]),
+            "crop_ring": crop_ring, "built_ring": built_ring, "tree_ring": tree_ring,
+            "water_ring": water_ring, "prev_crop": prev_crop, "prev_tree": prev_tree,
+            "_row": ci, "_col": cj, "_h": h, "_w": w,
+        })
+
+    # one coordinate conversion for every centroid and every outline vertex
+    all_x, all_y = list(xs), list(ys)
+    for rings in proj_rings:
+        for ring in rings:
+            all_x.extend(p[0] for p in ring)
+            all_y.extend(p[1] for p in ring)
+    lons, lats = transform(crs, "EPSG:4326", all_x, all_y)
+    ptr = len(patches)
+    for i, (p, rings) in enumerate(zip(patches, proj_rings)):
+        p["lng"], p["lat"] = float(lons[i]), float(lats[i])
+        polys = []
+        for ring in rings:
+            pts = [[round(float(lons[ptr + j]), 5), round(float(lats[ptr + j]), 5)] for j in range(len(ring))]
+            ptr += len(ring)
+            pts.append(pts[0])
+            polys.append([pts])
+        if len(polys) == 1:
+            p["geometry"] = {"type": "Polygon", "coordinates": polys[0]}
+        elif polys:
+            p["geometry"] = {"type": "MultiPolygon", "coordinates": polys}
+        else:
+            p["geometry"] = None
+    return patches
+
+
 # ---------------- rule-based classifier ----------------
 def classify_patch(p):
     score = {c: 0.0 for c in CAUSES}
@@ -238,6 +432,54 @@ def summarize(patches, vision):
     return "\n".join(lines), top
 
 
+# ---------------- before / after picture ----------------
+def chip_png(base, recent, mask, patch):
+    """One PNG: BEFORE on the left, AFTER on the right, detected loss outlined in red."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    row, col = patch["_row"], patch["_col"]
+    H, W = recent["red"].shape
+    half = int(min(80, max(30, 2 * max(patch.get("_h", 10), patch.get("_w", 10)) + 12)))
+    scale = max(3, 400 // (2 * half))
+    r1, r2 = max(0, row - half), min(H, row + half)
+    c1, c2 = max(0, col - half), min(W, col + half)
+
+    def rgb(comp):
+        a = np.stack([comp["red"], comp["green"], comp["blue"]], axis=-1)[r1:r2, c1:c2]
+        bad = ~np.isfinite(a).all(axis=-1)
+        a = np.nan_to_num(a, nan=0.0)
+        a = (np.clip(a / 0.25, 0, 1) ** 0.5 * 255).astype("uint8")   # brighten dark forest
+        a[bad] = (70, 70, 70)                                          # masked cloud shows grey
+        return a
+
+    def up(a):
+        return np.repeat(np.repeat(a, scale, axis=0), scale, axis=1)
+
+    big = up(mask[r1:r2, c1:c2])
+    edge = big & ~ndimage.binary_erosion(big, iterations=2)
+    left, right = up(rgb(base)), up(rgb(recent))
+    left[edge] = (255, 40, 40)
+    right[edge] = (255, 40, 40)
+    gap = np.full((left.shape[0], 8, 3), 255, dtype="uint8")
+    img = Image.fromarray(np.concatenate([left, gap, right], axis=1))
+    d = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.load_default(size=18)
+    except TypeError:
+        font = ImageFont.load_default()
+    pw = left.shape[1]
+    for x0, text in ((0, "BEFORE"), (pw + 8, "AFTER")):
+        d.rectangle([x0 + 4, 4, x0 + 4 + 12 * len(text) + 8, 28], fill=(0, 0, 0))
+        d.text((x0 + 8, 6), text, fill=(255, 255, 0), font=font)
+    return _to_png(img)
+
+
+def _to_png(img):
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 # ---------------- optional vision-model second opinion (Groq, then NVIDIA) ----------------
 def vision_providers():
     out = []
@@ -294,7 +536,7 @@ def vision_opinion(png):
     return None
 
 
-# ---------------- main entry point ----------------
+# ---------------- main entry points ----------------
 def nearest_fire_m(lng, lat, hotspots):
     if hotspots is None or len(hotspots) == 0:
         return None
@@ -302,29 +544,35 @@ def nearest_fire_m(lng, lat, hotspots):
     return float(np.hypot((hotspots[:, 0] - lng) * 111320.0 * cos, (hotspots[:, 1] - lat) * 110574.0).min())
 
 
-def analyze_patches(area, aoi, big, base, recent, res):
-    """Measures every loss patch on Earth Engine, adds roads, protected areas and fires, and
-    guesses a cause for each. Returns the patches, a text summary and a before/after picture."""
-    patches, fc = gee.patch_data(big, base, recent, aoi, res)
-    if not patches:
-        return {"patches": [], "summary": "", "top": None, "vision": None, "image": None,
-                "protected": None}
-    osm, pas, hotspots = None, None, None
+def analyze_patches(area, mask, pixel_ha, base, recent, catalog, bbox, crs, res):
+    landcover, osm, pas, hotspots = None, None, None, None
+    try:
+        landcover = load_landcover(bbox, crs, res, mask.shape)
+    except Exception as ex:
+        log.warning("Landcover unavailable (%s): %s", type(ex).__name__, str(ex)[:120])
     if area["radius_km"] <= OSM_MAX_RADIUS_KM:
         try:
-            osm = fetch_osm(geo.area_bbox(area), area["lat"], area["lng"])
+            osm = fetch_osm(bbox, area["lat"], area["lng"])
         except Exception as ex:
             log.warning("OpenStreetMap unavailable (%s)", type(ex).__name__)
     try:
-        pas = gee.protected_areas(aoi)
+        pas = geo.fetch_protected(bbox)
     except Exception as ex:
-        log.warning("Protected areas unavailable (%s): %s", type(ex).__name__, str(ex)[:100])
-    try:
-        hs = gee.viirs_hotspots(aoi, FIRE_DAYS)
-        hotspots = np.array([(h["longitude"], h["latitude"]) for h in hs], dtype="float64").reshape(-1, 2)
-    except Exception as ex:
-        log.warning("Fire data unavailable (%s): %s", type(ex).__name__, str(ex)[:100])
+        log.warning("Protected areas unavailable (%s)", str(ex)[:100])
+    key = os.getenv("FIRMS_MAP_KEY", "").strip()
+    if key:
+        try:
+            rows, errors = firms.fetch_hotspots(key, bbox, days=FIRE_DAYS)
+            if rows or not errors:     # no rows AND no errors means "no fires", not "unknown"
+                hotspots = np.array([(r["longitude"], r["latitude"]) for r in rows],
+                                    dtype="float64").reshape(-1, 2)
+        except Exception as ex:
+            log.warning("Fire data unavailable (%s)", type(ex).__name__)
 
+    patches = extract_patches(mask, pixel_ha, base, recent, crs, res, landcover)
+    if not patches:
+        return {"patches": [], "summary": "", "top": None, "vision": None, "image": None,
+                "protected": None}
     for p in patches:
         px, py = to_xy(p["lat"], p["lng"], area["lat"], area["lng"])
         p["d_road"] = dist_to_segments(px, py, osm["roads"]) if osm else None
@@ -338,9 +586,9 @@ def analyze_patches(area, aoi, big, base, recent, res):
 
     png = None
     try:
-        png = gee.before_after_png(base, recent, fc, patches[0])
+        png = chip_png(base, recent, mask, patches[0])
     except Exception as ex:
-        log.warning("Could not build the before/after picture (%s): %s", type(ex).__name__, str(ex)[:100])
+        log.warning("Could not build the before/after picture (%s)", type(ex).__name__)
     vision = vision_opinion(png)
     summary, top = summarize(patches, vision)
     inside = sorted({p["pa_text"] for p in patches if p["pa_inside"]})
@@ -380,3 +628,4 @@ def feedback_buttons(patches, ids, limit=3):
                 {"text": f"#{p['rank']} ({p['area_ha']:.1f} ha) real", "callback_data": f"r:{pid}"},
                 {"text": "false alarm", "callback_data": f"f:{pid}"}])
     return keyboard or None
+    
