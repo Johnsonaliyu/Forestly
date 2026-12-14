@@ -24,4 +24,5 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           ENC_SECRET: ${{ secrets.ENC_SECRET }}
+          GEE_KEY: ${{ secrets.GEE_KEY }}
           AREA_ID: ${{ github.event.inputs.area_id }}
