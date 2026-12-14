@@ -1,4 +1,3 @@
-import html
 import base64
 import io
 import json
@@ -351,7 +350,7 @@ def classify_patch(p):
     if d_place is not None and d_place <= T["near_place_m"]:
         add("farming", 1, f"{d_place:.0f} m from a mapped village")
     if a <= T["small_clearing_ha"]:
-        add("farming", 0.5, "small clearing (farming is the most common cause in Africa)")
+        add("farming", 0.5, "small clearing")
     if fill >= 0.5 and el < 3 and a >= 0.5:
         add("farming", 0.5, "compact, field-like shape")
 
@@ -397,20 +396,17 @@ def classify_patch(p):
     return top, conf, why[top]
 
 
-def protected_lines(patches):
+def protected_info(patches):
     inside = [p for p in patches if p.get("pa_inside")]
     if inside:
-        names = sorted({p["pa_text"] for p in inside})
-        ha = sum(p["area_ha"] for p in inside)
-        return [f"PROTECTED AREA: {ha:.1f} ha in {len(inside)} patch(es) {'; '.join(names)}. "
-                "Consider telling the managing authority (forestry department or park service)."]
+        return {"inside_n": len(inside), "inside_ha": sum(p["area_ha"] for p in inside),
+                "names": sorted({p["pa_text"] for p in inside})}
     near = [p for p in patches if p.get("pa_text")]
-    if near:
-        return [f"Near a protected area: {near[0]['pa_text']}."]
-    return []
+    return {"near": near[0]["pa_text"]} if near else None
 
 
 def summarize(patches, vision):
+    """Returns (report, top). The report is structured data; messages.py turns it into text."""
     by = {}
     for p in patches:
         d = by.setdefault(p["cause"], {"ha": 0.0, "n": 0, "conf": "low"})
@@ -419,21 +415,17 @@ def summarize(patches, vision):
         if p["confidence"] == "medium":
             d["conf"] = "medium"
     ranked = sorted(by.items(), key=lambda kv: -kv[1]["ha"])
-    big, lead = patches[0], ranked[0]
-    esc = lambda t: html.escape(str(t), quote=False)
-    lines = [f"🔎 <b>Most likely:</b> {esc(LABELS[lead[0]])} · {lead[1]['conf']} confidence"]
-    lines += [f"• {esc(LABELS[c])}: {d['ha']:.1f} ha in {d['n']} patch{'es' if d['n'] > 1 else ''}"
-              for c, d in ranked]
-    if big["reasons"]:
-        lines.append(f"💡 <b>Why:</b> {esc('; '.join(big['reasons'][:3]))}")
-    if vision:
-        text = re.sub(r" \[\w+\]$", "", vision)
-        if len(text) > 110:
-            text = text[:110].rsplit(" ", 1)[0] + "…"
-        lines.append(f"🤖 <b>AI second look:</b> {esc(text)}")
-    lines += [esc(x) for x in protected_lines(patches)]
-    top = f"{LABELS[ranked[0][0]]} ({ranked[0][1]['conf']} confidence)"
-    return "\n".join(lines), top
+    top_cause, top_d = ranked[0]
+    # the reasons come from the largest patch that has the winning cause
+    lead = next((p for p in patches if p["cause"] == top_cause), patches[0])
+    report = {
+        "top_label": LABELS[top_cause], "top_conf": top_d["conf"],
+        "breakdown": [{"label": LABELS[c], "ha": d["ha"], "n": d["n"]} for c, d in ranked],
+        "why": lead["reasons"][:3],
+        "protected": protected_info(patches),
+        "ai": vision,
+    }
+    return report, f"{LABELS[top_cause]} ({top_d['conf']} confidence)"
 
 
 # ---------------- before / after picture ----------------
@@ -575,7 +567,7 @@ def analyze_patches(area, mask, pixel_ha, base, recent, catalog, bbox, crs, res)
 
     patches = extract_patches(mask, pixel_ha, base, recent, crs, res, landcover)
     if not patches:
-        return {"patches": [], "summary": "", "top": None, "vision": None, "image": None,
+        return {"patches": [], "report": None, "top": None, "vision": None, "image": None,
                 "protected": None}
     for p in patches:
         px, py = to_xy(p["lat"], p["lng"], area["lat"], area["lng"])
@@ -594,14 +586,14 @@ def analyze_patches(area, mask, pixel_ha, base, recent, catalog, bbox, crs, res)
     except Exception as ex:
         log.warning("Could not build the before/after picture (%s)", type(ex).__name__)
     vision = vision_opinion(png)
-    summary, top = summarize(patches, vision)
+    report, top = summarize(patches, vision)
     inside = sorted({p["pa_text"] for p in patches if p["pa_inside"]})
-    return {"patches": patches, "summary": summary, "top": top, "vision": vision, "image": png,
+    return {"patches": patches, "report": report, "top": top, "vision": vision, "image": png,
             "protected": "; ".join(inside) or None}
 
 
 def save_patches(area_id, scene_date, patches, vision):
-    """Stores the patches and returns {patch_no: id} for each saved patch."""
+    """Stores the patches and returns {patch_no: id} so Telegram buttons can point at them."""
     rows = []
     for p in patches:
         rows.append({
@@ -619,4 +611,3 @@ def save_patches(area_id, scene_date, patches, vision):
               {"on_conflict": "area_id,scene_date,patch_no", "select": "id,patch_no"}, rows,
               prefer="resolution=merge-duplicates,return=representation") or []
     return {r["patch_no"]: r["id"] for r in back}
-                
