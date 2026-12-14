@@ -1,3 +1,4 @@
+import html
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -173,17 +174,22 @@ def run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newe
 
 
 def send_alert(area, text, cause):
-    """Sends the text (with Real / False alarm buttons) and then the before/after picture."""
-    buttons = None
-    if cause and cause.get("ids"):
-        from cause import feedback_buttons
-
-        buttons = feedback_buttons(cause["patches"], cause["ids"])
-    sent = notify(area["user_id"], text, buttons)
+    """Sends the formatted text, then the before/after picture."""
+    sent = notify(area["user_id"], text, html=True)
     if sent and cause and cause.get("image"):
         notify_photo(area["user_id"], cause["image"],
                      "BEFORE (left) and AFTER (right). The red outline is the detected loss.")
     return sent
+
+
+def format_alert(area, title, note, loss_ha, cause):
+    name = html.escape(area["name"], quote=False)
+    link = f"https://www.google.com/maps?q={area['lat']},{area['lng']}"
+    body = cause["summary"] if cause and cause["summary"] else "🔎 <b>Most likely:</b> Unclear"
+    return (f"🌳 <b>{title}</b>\n<b>{name}</b>\n{note}\n\n"
+            f"📉 <b>{loss_ha:.1f} ha</b> of possible forest loss\n"
+            f"📍 <a href=\"{link}\">Open on map</a>\n\n{body}\n\n"
+            "⚠️ <i>Automatic estimate from satellite data. Please verify on the ground.</i>")
 
 
 def check_area(area, manual=False):
@@ -237,15 +243,16 @@ def check_area(area, manual=False):
     cause = None
     if loss_ha >= MIN_HA and result["mask"] is not None:
         cause = run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newest)
-    extra = f"\n{cause['summary']}" if cause else "\nLikely cause: Unclear"
 
     if manual:
+        small = loss_ha < MIN_HA
         status = f"Manual check: about {loss_ha:.1f} ha possible loss"
         update_area(aid, status=status, last_checked=now.isoformat())
-        send_alert(area,
-                   f"Manual check for {area['name']}: about {loss_ha:.1f} ha of possible "
-                   f"forest loss detected (not yet confirmed). Analysed at {res} m pixels. "
-                   f"{maps_link(area)}{extra}", cause)
+        if small:
+            notify(area["user_id"], f"✅ <b>{html.escape(area['name'], quote=False)}</b>\n"
+                   f"No significant forest loss found ({loss_ha:.1f} ha).", html=True)
+        else:
+            send_alert(area, format_alert(area, "Manual check", "Not yet confirmed", loss_ha, cause), cause)
         return
 
     pending = int(area.get("pending_count") or 0)
@@ -259,14 +266,8 @@ def check_area(area, manual=False):
                 "detected_at": f"gte.{(now - timedelta(days=ALERT_COOLDOWN_DAYS)).isoformat()}",
                 "select": "id", "limit": "1"})
             if not recent_alert:
-                sent = send_alert(
-                    area,
-                    f"Forest loss alert: {area['name']}\n"
-                    f"About {loss_ha:.1f} ha of possible forest loss, seen on "
-                    f"{CONFIRM_SCENES} recent Sentinel-2 passes.\n{maps_link(area)}{extra}"
-                    + ("" if cause else "\nThis is an early warning from satellite data, "
-                       "so please verify on the ground."),
-                    cause)
+                note = f"Seen on {CONFIRM_SCENES} recent satellite passes"
+                sent = send_alert(area, format_alert(area, "Forest loss alert", note, loss_ha, cause), cause)
                 row = {"area_id": aid, "loss_ha": loss_ha, "sent": sent,
                        "cause": cause["top"] if cause else "Unclear"}
                 if cause and cause.get("protected"):
@@ -311,4 +312,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
+
