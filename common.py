@@ -1,7 +1,9 @@
 import base64
 import hashlib
+import html
 import logging
 import os
+import re
 from datetime import datetime
 
 import httpx
@@ -64,21 +66,28 @@ def tg(token, method, **payload):
 
 
 def _connection(user_id):
-    """The user's Telegram row."""
+    """The user's Telegram row (bot token and chat id), or None."""
     rows = sb("GET", "telegram_connections", {"user_id": f"eq.{user_id}", "select": "bot_token_enc,chat_id"})
     return rows[0] if rows else None
 
 
-def notify(user_id, text, html=False):
+def _strip_tags(text):
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+
+def notify(user_id, text):
+    """Sends an HTML-formatted message (bold, italics and links), with no link preview card.
+    If Telegram rejects the formatting, the same text is sent again as plain text."""
+    conn = _connection(user_id)
+    if not conn:
+        return False
     try:
-        conn = _connection(user_id)
-        if not conn:
-            return False
         token = fernet.decrypt(conn["bot_token_enc"].encode()).decode()
-        payload = {"chat_id": conn["chat_id"], "text": text}
-        if html:
-            payload.update(parse_mode="HTML", disable_web_page_preview=True)
-        return bool(tg(token, "sendMessage", **payload).get("ok"))
+        base = {"chat_id": conn["chat_id"], "link_preview_options": {"is_disabled": True}}
+        res = tg(token, "sendMessage", text=text, parse_mode="HTML", **base)
+        if not res.get("ok") and "parse" in str(res.get("description", "")).lower():
+            res = tg(token, "sendMessage", text=_strip_tags(text), **base)
+        return bool(res.get("ok"))
     except Exception:
         log.warning("Could not send Telegram message for user %s", user_id)
         return False
@@ -91,7 +100,8 @@ def notify_photo(user_id, png, caption=""):
     try:
         token = fernet.decrypt(conn["bot_token_enc"].encode()).decode()
         r = httpx.post(f"https://api.telegram.org/bot{token}/sendPhoto", timeout=60,
-                       data={"chat_id": conn["chat_id"], "caption": caption[:1000]},
+                       data={"chat_id": conn["chat_id"], "caption": caption[:1000],
+                             "parse_mode": "HTML"},
                        files={"photo": ("before_after.png", png, "image/png")})
         return bool(r.json().get("ok"))
     except Exception:
