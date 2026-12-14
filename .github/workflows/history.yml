@@ -25,4 +25,8 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           ENC_SECRET: ${{ secrets.ENC_SECRET }}
           GEE_KEY: ${{ secrets.GEE_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_VISION_MODEL: ${{ secrets.GROQ_VISION_MODEL }}
+          GROQ_TEXT_MODEL: ${{ secrets.GROQ_TEXT_MODEL }}
           AREA_ID: ${{ github.event.inputs.area_id }}
+          
