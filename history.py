@@ -1,16 +1,13 @@
-import json
 import math
 import os
-import re
 import uuid
 from datetime import datetime, timezone
 
-import httpx
 import numpy as np
 
 from common import log, sb, update_area
-from cause import GROQ_URL
-from worker import bbox_from_point
+from geo import circle_bbox
+from insights import build_summary, facts_from_rows
 
 HANSEN_VERSIONS = [v.strip() for v in
                    os.getenv("HANSEN_VERSIONS", "GFC-2025-v1.13,GFC-2024-v1.12").split(",")]
@@ -77,7 +74,7 @@ def read_hansen(version, layer, bbox):
 
 
 def hansen_history(area):
-    bbox = bbox_from_point(area["lat"], area["lng"], area["radius_km"])
+    bbox = circle_bbox(area["lat"], area["lng"], area["radius_km"])
     version, tc, loss, col0, row_top = None, None, None, 0, 0
     for v in HANSEN_VERSIONS:
         try:
@@ -118,42 +115,6 @@ def hansen_history(area):
     return rows, version, last_year
 
 
-# ---------------- plain-language summary ----------------
-def facts_of(rows):
-    first, last = rows[0], rows[-1]
-    big = max(rows[1:], key=lambda r: r["loss_ha"] or 0)
-    a, b = first["forest_ha"], last["forest_ha"]
-    return {"first_year": first["year"], "first_ha": round(a, 1), "last_year": last["year"],
-            "last_ha": round(b, 1), "percent_lost": round(100 * (a - b) / a) if a else 0,
-            "biggest_loss_year": big["year"], "biggest_loss_ha": round(big["loss_ha"] or 0, 1),
-            "loss_last_5_years_ha": round(sum(r["loss_ha"] or 0 for r in rows[-5:]), 1)}
-
-
-def summary_of(rows):
-    f = facts_of(rows)
-    key = os.getenv("GROQ_API_KEY", "").strip()
-    model = (os.getenv("GROQ_TEXT_MODEL") or os.getenv("GROQ_VISION_MODEL") or "").strip()
-    if key and model:
-        prompt = ("Explain these forest cover figures in 3 or 4 plain sentences. Use only these numbers. "
-                  "Say that the data alone cannot prove the cause. Mention that the Hansen dataset "
-                  "counts plantations as forest. Reply with the sentences only.\n" + json.dumps(f))
-        try:
-            r = httpx.post(GROQ_URL, timeout=60, headers={"Authorization": f"Bearer {key}"},
-                           json={"model": model, "temperature": 0, "max_tokens": 600,
-                                 "messages": [{"role": "user", "content": prompt}]})
-            r.raise_for_status()
-            text = r.json()["choices"][0]["message"]["content"] or ""
-            text = re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.S).strip()
-            if text:
-                return text[:900]
-        except Exception as ex:
-            log.warning("Summary failed: %s", type(ex).__name__)
-    return (f"Forest went from about {f['first_ha']} ha in {f['first_year']} to {f['last_ha']} ha in "
-            f"{f['last_year']} ({f['percent_lost']}% lost). The biggest drop was in {f['biggest_loss_year']}, "
-            f"about {f['biggest_loss_ha']} ha. The data alone cannot show the cause, "
-            "and plantations count as forest.")
-
-
 def main():
     area_id = os.environ["AREA_ID"].strip()
     uuid.UUID(area_id)
@@ -162,21 +123,24 @@ def main():
         log.error("Area not found")
         return
     area = found[0]
-    parts = []
     try:
-        hrows, version, last_year = hansen_history(area)
-        save_rows(hrows)
-        parts.append(f"Hansen 2000-{last_year}")
-        try:
-            update_area(area_id, history_summary=summary_of(hrows))
-        except Exception:
-            log.warning("Could not save the summary (is the history_summary column created?)")
+        rows, version, last_year = hansen_history(area)
+        save_rows(rows)
     except Exception:
         log.exception("Hansen failed")
-        parts.append("Hansen unavailable")
-    failed = all("unavailable" in p or "failed" in p for p in parts)
-    status = "Analysis failed, try again" if failed else "Ready: " + "; ".join(parts)
-    update_area(area_id, history_status=status,
+        update_area(area_id, history_status="Analysis failed, try again",
+                    history_updated=datetime.now(timezone.utc).isoformat())
+        return
+
+    # The summary is written once here and stored, so opening the card never calls the model.
+    # It is always replaced (by the AI text or the rule-based one), so it never goes stale.
+    try:
+        text, by_ai = build_summary(facts_from_rows(rows))
+        update_area(area_id, history_summary=text or None, history_summary_ai=by_ai)
+    except Exception:
+        log.warning("Could not save the summary (run migration.sql in Supabase)")
+
+    update_area(area_id, history_status=f"Ready: Hansen 2000-{last_year}",
                 history_updated=datetime.now(timezone.utc).isoformat())
 
 
@@ -190,4 +154,4 @@ if __name__ == "__main__":
                         history_updated=datetime.now(timezone.utc).isoformat())
         except Exception:
             pass
-      
+  
