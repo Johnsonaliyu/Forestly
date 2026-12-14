@@ -1,7 +1,6 @@
 worker.py
 history.py
 cause.py
-gee.py
 geo.py
 fires.py
 requirements-worker.txt
