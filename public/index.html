@@ -41,19 +41,32 @@
   .dot{display:inline-block;width:14px;height:14px;border:2px solid #111;margin-right:6px;vertical-align:middle}
   .legend span{display:inline-block;margin:0 12px 6px 0;font-size:13px;font-weight:700}
   .prot{background:#ffd400;color:#111;font-weight:700;padding:1px 5px}
+  .hc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
+  .hc-kicker{font-size:14px;color:#55584f}
+  .hc-title{font-size:26px;font-weight:700;line-height:1.15;color:#1b2a1f}
+  .hc-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+  .hc-tile{background:#fff;border:1px solid #d6d3c7;padding:10px 10px 8px}
+  .hc-tile span{display:block;font-size:12px;color:#55584f}
+  .hc-tile b{display:block;font-size:24px;font-weight:500;color:#1b2a1f;margin-top:2px}
+  .hc-tile b.loss{color:#9a2f14}
+  .hc-note{background:#fff;border:1px solid #d6d3c7;border-left:6px solid #1f4d2f;padding:12px 14px;margin:12px 0}
+  .hc-note h3{margin:0 0 6px;font-size:15px;font-weight:700;color:#1f4d2f;display:flex;align-items:center;gap:6px}
+  .hc-note p{margin:0 0 8px;font-size:16px;line-height:1.5;color:#1b2a1f}
+  .hc-note small{font-size:12.5px;color:#55584f}
+  .hc-chart{background:#fff;border:1px solid #d6d3c7;padding:10px 8px 8px;margin:12px 0}
+  .hc-chart svg{display:block;width:100%;height:auto;font-family:inherit}
+  .hc-src{font-size:12.5px;color:#55584f;text-align:center;margin-top:6px}
+  button.hc-solid,button.hc-outline{border:2px solid #1f4d2f;box-shadow:none}
+  button.hc-solid{background:#1f4d2f;color:#fff}
+  button.hc-outline{background:transparent;color:#1f4d2f}
+  #cmpBox{margin-top:8px}
+  .hc-actions{display:flex;gap:8px}
+  .hc-actions button{flex:1;margin:0;padding:10px 6px;font-size:14px}
   .leaflet-container{font-family:"Archivo",system-ui,sans-serif}
   .leaflet-popup-content-wrapper{border-radius:0;border:3px solid #111;box-shadow:4px 4px 0 #111;color:#111}
   .leaflet-popup-content{margin:12px 14px;font-size:14px;line-height:1.4}
   .leaflet-popup-tip{border-radius:0;box-shadow:none}
   .leaflet-bar,.leaflet-bar a{border-radius:0 !important}
-  #histCard{background:#f3f2e9;color:#1f2a1f;--g:#1f4d2b}
-  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
-  .box{background:#fff;border:1px solid #d8d6c4;padding:12px;margin-bottom:14px}
-  .tiles .box{margin:0;font-size:13px}.tiles b{display:block;font-size:22px}
-  #hSum{border-left:6px solid var(--g);line-height:1.6}
-  #histCard button{background:var(--g);border:2px solid var(--g)}
-  #histCard button.line{background:transparent;color:var(--g)}
-  .chartwrap{height:250px}
 </style>
 </head>
 <body>
@@ -124,26 +137,40 @@
   </div>
 
   <div id="histCard" class="card hidden">
-    <h2 id="histTitle">Forest cover history</h2>
+    <div class="hc-top">
+      <div><div class="hc-kicker">Forest cover history</div><div class="hc-title" id="histTitle"></div></div>
+      <button class="alt sm" onclick="closeHistory()">Close</button>
+    </div>
     <div id="histStatus" class="small"></div>
     <div id="histMsg" class="msg"></div>
     <div id="histBody" class="hidden">
-      <div class="tiles">
-        <div class="box"><span id="hLastL"></span><b id="hLast"></b></div>
-        <div class="box"><span id="hPctL"></span><b id="hPct" style="color:#992d12"></b></div>
-        <div class="box">Biggest drop<b id="hBig"></b></div>
+      <div class="hc-tiles">
+        <div class="hc-tile"><span id="tileL1"></span><b id="tileV1"></b></div>
+        <div class="hc-tile"><span id="tileL2"></span><b id="tileV2"></b></div>
+        <div class="hc-tile"><span>Biggest drop</span><b id="tileV3"></b></div>
       </div>
-      <div class="box" id="hSum"><b style="color:var(--g)">✨ What this means</b>
-        <p id="hText"></p><div class="small" id="hNote"></div></div>
-      <div class="box"><div class="chartwrap"><canvas id="histChart"></canvas></div>
-        <div class="small">Source: Hansen Global Forest Change, tree cover of 30% or more. Plantations count as forest; regrowth is not added back.</div></div>
-      <div id="cmp" class="hidden box">
-        From <select id="yFrom" onchange="renderCompare()"></select> to <select id="yTo" onchange="renderCompare()"></select>
-        <div id="cmpTable"></div></div>
+      <div id="histNote" class="hc-note hidden">
+        <h3><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1f4d2f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/></svg>What this means</h3>
+        <p id="histSummary"></p>
+        <small id="histLabel"></small>
+      </div>
+      <div class="hc-chart">
+        <div id="histChart"></div>
+        <div class="hc-src">Source: Hansen Global Forest Change, tree cover of 30% or more.</div>
+      </div>
     </div>
-    <button onclick="runHistory()">Refresh analysis</button>
-    <button class="line" onclick="$('cmp').classList.toggle('hidden')">Compare two years</button>
-    <button class="line" onclick="closeHistory()">Close</button>
+    <div class="hc-actions">
+      <button class="hc-solid" onclick="runHistory()">Refresh analysis</button>
+      <button class="hc-outline" id="cmpBtn" onclick="toggleCompare()">Compare two years</button>
+    </div>
+    <div id="cmpBox" class="hidden">
+      From <select id="yFrom" onchange="renderCompare()"></select>
+      to <select id="yTo" onchange="renderCompare()"></select>
+      <div id="cmpTable"></div>
+    </div>
+    <div class="small" style="margin-top:10px">
+      Hansen counts plantations as forest and does not add regrowth back. For drawn boundaries the history uses the boundary's bounding square.
+    </div>
   </div>
 
   <div class="card">
@@ -156,12 +183,10 @@
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script>
-if (window.Chart) { Chart.defaults.font.family = '"Archivo", system-ui, sans-serif'; Chart.defaults.font.weight = 500; Chart.defaults.color = '#111'; }
 let db, map, marker, rect, picked = null, currentUser = null, pollTimer = null;
 let mode = 'circle', drawPts = [], drawGroup = null;
-let histArea = null, histRows = [], histChart = null, histSummary = null, histTimer = null;
+let histArea = null, histRows = [], histFacts = null, histTimer = null;
 let lossMap = null, lossGroup = null, lossArea = null, lossData = [];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -415,18 +440,22 @@ function renderPatchList() {
     d.appendChild(zoom); box.appendChild(d);
   });
 }
-// ---------- Forest cover history ----------
+// ---------- Forest cover history (Hansen only) ----------
+const MINUS = '\u2212';
+const fmtHa = v => v == null ? '\u2013' : v >= 100 ? Math.round(v).toLocaleString('en') : v >= 10 ? v.toFixed(0) : v.toFixed(1);
+const fmtPct = p => p >= 10 ? p.toFixed(0) + '%' : p.toFixed(1) + '%';
+
 async function openHistory(a) {
-  histArea = a; histRows = [];
+  histArea = a; histRows = []; histFacts = null;
   $('histCard').classList.remove('hidden');
-  $('histTitle').textContent = 'Forest cover history: ' + a.name;
+  $('histTitle').textContent = a.name;
   $('histMsg').textContent = '';
+  $('cmpBox').classList.add('hidden');
   await loadHistory();
   $('histCard').scrollIntoView({ behavior: 'smooth' });
 }
 function closeHistory() {
   clearTimeout(histTimer); histArea = null;
-  if (histChart) { histChart.destroy(); histChart = null; }
   $('histCard').classList.add('hidden');
 }
 async function loadHistory() {
@@ -436,9 +465,9 @@ async function loadHistory() {
   try {
     const d = await api(`/api/areas/${id}/history`);
     if (!histArea || histArea.id !== id) return;
-    histRows = d.rows || []; histSummary = d.summary;
-    $('histStatus').textContent = d.status || 'Not analyzed yet. Press "Run / refresh analysis".';
-    renderHistory();
+    histRows = d.rows || []; histFacts = d.facts || null;
+    $('histStatus').textContent = d.status || 'Not analyzed yet. Press "Refresh analysis".';
+    renderHistory(d.summary || '', !!d.summary_ai);
     if (d.status === 'Analyzing...') histTimer = setTimeout(loadHistory, 15000);
   } catch (e) { say('histMsg', e.message, false); }
 }
@@ -450,66 +479,93 @@ async function runHistory() {
     loadHistory();
   } catch (e) { say('histMsg', e.message, false); }
 }
-function renderHistory() {
-  const rows = histRows.filter(r => r.forest_ha != null);
-  $('histBody').classList.toggle('hidden', !rows.length);
-  if (!rows.length) return;
-  const years = rows.map(r => r.year), vals = rows.map(r => r.forest_ha);
-  const first = rows[0], last = rows[rows.length - 1];
-  const big = rows.reduce((m, r) => (r.loss_ha || 0) > (m.loss_ha || 0) ? r : m, first);
-  const bi = rows.indexOf(big), bigHa = big.loss_ha || 0;
-  const pct = first.forest_ha ? Math.round((first.forest_ha - last.forest_ha) / first.forest_ha * 100) : 0;
-  $('hLastL').textContent = 'Forest in ' + last.year; $('hLast').textContent = last.forest_ha.toFixed(1) + ' ha';
-  $('hPctL').textContent = 'Lost since ' + first.year; $('hPct').textContent = (pct > 0 ? '−' : '') + pct + '%';
-  $('hBig').textContent = bigHa ? big.year : 'None';
-  $('hText').textContent = histSummary || `This area had about ${first.forest_ha.toFixed(1)} ha of forest in ${first.year} and ${last.forest_ha.toFixed(1)} ha in ${last.year}. The data alone cannot show the cause.`;
-  $('hNote').textContent = histSummary ? 'Written automatically from the figures above. Please verify on the ground.' : 'Refresh the analysis for a full summary.';
-  const mark = { id: 'mark', afterDatasetsDraw(c) {
-    const pt = c.getDatasetMeta(0).data[bi];
-    if (!bigHa || !pt) return;
-    const x = c.ctx, a = c.chartArea, text = `${big.year}: about ${bigHa.toFixed(1)} ha lost`;
-    x.save();
-    x.strokeStyle = '#f2a900'; x.lineWidth = 2; x.setLineDash([5, 4]);
-    x.beginPath(); x.moveTo(pt.x, a.top); x.lineTo(pt.x, a.bottom); x.stroke(); x.setLineDash([]);
-    x.font = '600 12px Archivo, sans-serif';
-    const w = x.measureText(text).width + 16;
-    const left = pt.x + 10 + w > a.right ? pt.x - 10 - w : pt.x + 10;
-    const top = Math.max(a.top, pt.y - 40);
-    x.fillStyle = '#f2a900'; x.fillRect(left, top, w, 26);
-    x.fillStyle = '#111'; x.textBaseline = 'middle'; x.fillText(text, left + 8, top + 13);
-    x.beginPath(); x.arc(pt.x, pt.y, 6, 0, 7); x.fillStyle = '#f2a900'; x.fill();
-    x.setLineDash([]); x.strokeStyle = '#111'; x.stroke(); x.restore();
-  } };
-  if (histChart) histChart.destroy();
-  histChart = new Chart($('histChart'), {
-    type: 'line', plugins: [mark],
-    data: { labels: years, datasets: [{ data: vals, borderColor: '#1f4d2b', backgroundColor: '#dcebd8', fill: true, borderWidth: 3, pointRadius: 0, pointHitRadius: 10 }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
-      scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 6, maxRotation: 0 } },
-        y: { beginAtZero: true, grid: { color: '#e5e3d3' }, ticks: { maxTicksLimit: 5, callback: v => v + ' ha' } } } }
+
+function niceScale(maxv) {
+  if (!(maxv > 0)) return { top: 1, step: 0.5 };
+  const raw = maxv / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(x => x >= raw);
+  return { top: Math.ceil(maxv / step - 1e-9) * step, step };
+}
+const fmtTick = (v, step) => step < 1 ? v.toFixed(step < 0.1 ? 2 : 1) : v.toLocaleString('en');
+
+function buildChart(rows, f) {
+  const pts = rows.filter(r => r.forest_ha != null).map(r => ({ y: r.year, v: r.forest_ha }));
+  if (pts.length < 2) return '';
+  const y0 = pts[0].y, y1 = pts[pts.length - 1].y;
+  const { top, step } = niceScale(Math.max(...pts.map(p => p.v)));
+  const ticks = []; for (let t = 0; t <= top + step / 100; t += step) ticks.push(+t.toFixed(4));
+  const labels = ticks.map((t, i) => fmtTick(t, step) + (i === ticks.length - 1 ? ' ha' : ''));
+  const W = 360, H = 250, R = 14, T = 14, B = 30;
+  const L = 14 + 6.6 * Math.max(...labels.map(l => l.length));
+  const X = y => L + (y - y0) / (y1 - y0) * (W - L - R);
+  const Y = v => T + (1 - v / top) * (H - T - B);
+  let g = '';
+  ticks.forEach((t, i) => {
+    g += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="${t === 0 ? '#bdb9a8' : '#e6e3d8'}" stroke-width="1"/>`
+      + `<text x="${L - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="#55584f">${labels[i]}</text>`;
   });
+  const xt = []; for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) xt.push(y);
+  if (y1 - xt[xt.length - 1] >= 3) xt.push(y1);
+  xt.forEach(y => { g += `<text x="${X(y)}" y="${H - 9}" text-anchor="middle" font-size="11" fill="#55584f">${y}</text>`; });
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.y).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
+  g += `<path d="${line} L${X(y1)},${Y(0)} L${X(y0)},${Y(0)} Z" fill="#dcead8"/>`
+    + `<path d="${line}" fill="none" stroke="#1f4d2f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const dp = f && f.biggest_year ? pts.find(p => p.y === f.biggest_year) : null;
+  if (dp) {
+    const xd = X(dp.y), yd = Y(dp.v);
+    const text = `${dp.y}: about ${fmtHa(f.biggest_ha)} ha lost`, w = text.length * 5.9 + 14;
+    const cx = xd + 10 + w > W - R ? xd - 10 - w : xd + 10;
+    const cy = yd - 34 < T ? yd + 10 : yd - 34;
+    g += `<line x1="${xd}" x2="${xd}" y1="${T}" y2="${Y(0)}" stroke="#e0a000" stroke-width="1.5" stroke-dasharray="4 4"/>`
+      + `<rect x="${cx}" y="${cy}" width="${w}" height="22" fill="#f0a30a"/>`
+      + `<text x="${cx + 7}" y="${cy + 15}" font-size="11" font-weight="600" fill="#1b2a1f">${text}</text>`
+      + `<circle cx="${xd}" cy="${yd}" r="6" fill="#f0a30a" stroke="#1f4d2f" stroke-width="2"/>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Forest area in hectares by year, ${y0} to ${y1}">${g}</svg>`;
+}
+
+function renderHistory(summary, byAi) {
+  const f = histFacts;
+  $('histBody').classList.toggle('hidden', !histRows.length);
+  if (!histRows.length) return;
+  if (f) {
+    $('tileL1').textContent = 'Forest in ' + f.last_year;
+    $('tileV1').textContent = fmtHa(f.last_ha) + ' ha';
+    $('tileL2').textContent = 'Lost since ' + f.first_year;
+    const lp = f.lost_pct, l2 = $('tileV2');
+    l2.textContent = lp == null ? '\u2013' : lp < 0.05 ? '0%' : MINUS + fmtPct(lp);
+    l2.className = lp != null && lp >= 0.05 ? 'loss' : '';
+    $('tileV3').textContent = f.biggest_year || '\u2013';
+  }
+  $('histNote').classList.toggle('hidden', !summary);
+  $('histSummary').textContent = summary;
+  $('histLabel').textContent = (byAi ? 'AI-written' : 'Written') + ' from the figures above. Please verify on the ground.';
+  $('histChart').innerHTML = buildChart(histRows, f);
+
+  const years = histRows.map(r => r.year);
+  const fr = $('yFrom'), to = $('yTo'), pf = +fr.value, pt = +to.value;
   const opts = years.map(y => `<option>${y}</option>`).join('');
-  const f = $('yFrom'), t = $('yTo'), pf = +f.value, pt = +t.value;
-  f.innerHTML = opts; t.innerHTML = opts;
-  f.value = years.includes(pf) ? pf : first.year;
-  t.value = years.includes(pt) ? pt : last.year;
+  fr.innerHTML = opts; to.innerHTML = opts;
+  fr.value = years.includes(pf) ? pf : years[0];
+  to.value = years.includes(pt) ? pt : years[years.length - 1];
   renderCompare();
 }
+function toggleCompare() { $('cmpBox').classList.toggle('hidden'); }
 function renderCompare() {
-  const get = y => histRows.find(r => r.year === y);
-  const x = get(+$('yFrom').value), y = get(+$('yTo').value);
-  if (!x || !y) return;
+  const a = +$('yFrom').value, b = +$('yTo').value;
+  const x = histRows.find(r => r.year === a), y = histRows.find(r => r.year === b);
+  if (!x || !y || x.forest_ha == null || y.forest_ha == null) { $('cmpTable').textContent = 'No data for these years'; return; }
   const d = y.forest_ha - x.forest_ha, p = x.forest_ha ? d / x.forest_ha * 100 : 0;
-  $('cmpTable').innerHTML = `<p>${x.forest_ha.toFixed(1)} ha → ${y.forest_ha.toFixed(1)} ha<br><b>${d >= 0 ? '+' : ''}${d.toFixed(1)} ha (${p.toFixed(1)}%)</b></p>`;
+  const sg = n => (n >= 0 ? '+' : MINUS);
+  $('cmpTable').innerHTML = `<table><tr><th>${a} (ha)</th><th>${b} (ha)</th><th>Change (ha)</th><th>Change</th></tr>
+    <tr><td>${fmtHa(x.forest_ha)}</td><td>${fmtHa(y.forest_ha)}</td><td>${sg(d)}${fmtHa(Math.abs(d))}</td><td>${sg(p)}${fmtPct(Math.abs(p))}</td></tr></table>`;
 }
 
 // ---------- Telegram ----------
 async function loadTelegram() {
   try {
     const s = await api('/api/telegram');
-    $('tgState').textContent = s.connected
-      ? 'Telegram is connected.'
-      : 'Telegram is not connected yet.';
+    $('tgState').textContent = s.connected ? 'Telegram is connected.' : 'Telegram is not connected yet.';
   } catch (e) { $('tgState').textContent = e.message; }
 }
 async function connectTelegram() {
@@ -531,3 +587,4 @@ boot();
 </script>
 </body>
 </html>
+ 
