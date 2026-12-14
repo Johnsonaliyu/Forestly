@@ -1,3 +1,4 @@
+import html
 import base64
 import io
 import json
@@ -418,16 +419,19 @@ def summarize(patches, vision):
         if p["confidence"] == "medium":
             d["conf"] = "medium"
     ranked = sorted(by.items(), key=lambda kv: -kv[1]["ha"])
-    lines = protected_lines(patches)
-    lines.append("Likely cause (automatic estimate):")
-    for cause, d in ranked:
-        lines.append(f"- {LABELS[cause]}: {d['ha']:.1f} ha in {d['n']} patch(es), {d['conf']} confidence")
-    big = patches[0]
+    big, lead = patches[0], ranked[0]
+    esc = lambda t: html.escape(str(t), quote=False)
+    lines = [f"🔎 <b>Most likely:</b> {esc(LABELS[lead[0]])} · {lead[1]['conf']} confidence"]
+    lines += [f"• {esc(LABELS[c])}: {d['ha']:.1f} ha in {d['n']} patch{'es' if d['n'] > 1 else ''}"
+              for c, d in ranked]
     if big["reasons"]:
-        lines.append(f"Largest patch ({big['area_ha']:.1f} ha): " + "; ".join(big["reasons"][:3]) + ".")
+        lines.append(f"💡 <b>Why:</b> {esc('; '.join(big['reasons'][:3]))}")
     if vision:
-        lines.append(f"Vision model second opinion: {vision}")
-    lines.append("This is an estimate from satellite data, so please verify on the ground.")
+        text = re.sub(r" \[\w+\]$", "", vision)
+        if len(text) > 110:
+            text = text[:110].rsplit(" ", 1)[0] + "…"
+        lines.append(f"🤖 <b>AI second look:</b> {esc(text)}")
+    lines += [esc(x) for x in protected_lines(patches)]
     top = f"{LABELS[ranked[0][0]]} ({ranked[0][1]['conf']} confidence)"
     return "\n".join(lines), top
 
@@ -597,7 +601,7 @@ def analyze_patches(area, mask, pixel_ha, base, recent, catalog, bbox, crs, res)
 
 
 def save_patches(area_id, scene_date, patches, vision):
-    """Stores the patches and returns {patch_no: id} so Telegram buttons can point at them."""
+    """Stores the patches and returns {patch_no: id} for each saved patch."""
     rows = []
     for p in patches:
         rows.append({
@@ -608,24 +612,11 @@ def save_patches(area_id, scene_date, patches, vision):
             "reasons": "; ".join(p["reasons"]), "geometry": p.get("geometry"),
             "protected_area": p.get("pa_text"), "fire_near_m": _num(p.get("d_fire")),
             "vision_opinion": vision if p["rank"] == 1 else None})
-    # remove leftovers of an earlier run on the same date that had more patches (unreviewed only)
+    # remove leftovers of an earlier run on the same date that had more patches (unlabelled only)
     sb("DELETE", "loss_patches", {"area_id": f"eq.{area_id}", "scene_date": f"eq.{scene_date}",
-                                  "patch_no": f"gt.{len(rows)}", "feedback": "is.null",
-                                  "label": "is.null"})
+                                  "patch_no": f"gt.{len(rows)}", "label": "is.null"})
     back = sb("POST", "loss_patches",
               {"on_conflict": "area_id,scene_date,patch_no", "select": "id,patch_no"}, rows,
               prefer="resolution=merge-duplicates,return=representation") or []
     return {r["patch_no"]: r["id"] for r in back}
-
-
-def feedback_buttons(patches, ids, limit=3):
-    """Telegram inline keyboard: a Real / False alarm pair for each of the largest patches."""
-    keyboard = []
-    for p in patches[:limit]:
-        pid = ids.get(p["rank"])
-        if pid:
-            keyboard.append([
-                {"text": f"#{p['rank']} ({p['area_ha']:.1f} ha) real", "callback_data": f"r:{pid}"},
-                {"text": "false alarm", "callback_data": f"f:{pid}"}])
-    return keyboard or None
-    
+                
