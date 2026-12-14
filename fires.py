@@ -3,6 +3,7 @@ import os
 
 import firms
 import geo
+import messages
 from common import log, notify, sb
 
 MAP_KEY = os.getenv("FIRMS_MAP_KEY", "").strip()
@@ -29,19 +30,13 @@ def fire_message(area, new):
     except Exception as ex:
         log.warning("Protected areas unavailable for the fire message (%s)", str(ex)[:80])
 
-    lines = [f"Fire alert: {area['name']}",
-             f"NASA satellites detected {len(new)} new fire detection(s) at {len(ranked)} "
-             f"location(s) in the last {LOOKBACK_DAYS} days."]
+    places = []
     for c in ranked[:3]:
-        where = f"{c['lat']:.4f},{c['lng']:.4f}"
         pa = geo.describe_protected(geo.locate_protected(c["lng"], c["lat"], pas)) if pas else None
-        lines.append(f"- {where}, power {c['frp']:.0f} MW, latest {c['last']} UTC"
-                     + (f", {pa}" if pa else "") + f"\n  https://www.google.com/maps?q={where}")
-    if len(ranked) > 3:
-        lines.append(f"...and {len(ranked) - 3} more location(s).")
-    lines.append("A detection means a satellite saw intense heat in a pixel about 375 m wide. "
-                 "It can be a crop fire, a gas flare or a wildfire, so please verify.")
-    return "\n".join(lines)
+        places.append({"lat": c["lat"], "lng": c["lng"], "frp": c["frp"], "last": c["last"] + "",
+                       "pa": pa})
+    return messages.fire_alert(area["name"], len(new), places, LOOKBACK_DAYS,
+                               hidden=max(0, len(ranked) - 3))
 
 
 def check_area(area):
@@ -83,4 +78,5 @@ def main():
 
 if __name__ == "__main__":
     main()
-      
+
+    
