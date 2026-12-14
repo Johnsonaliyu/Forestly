@@ -8,7 +8,8 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from common import ENC_SECRET, SUPABASE_URL, fernet, log, parse_ts, sb, tg, update_area
+import insights
+from common import SUPABASE_URL, fernet, log, parse_ts, sb, tg, update_area
 
 SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
 GH_REPO = os.getenv("GH_REPO", "")          # e.g. Johnsonaliyu/Forestly
@@ -180,9 +181,13 @@ def get_history(area_id: str, user_id=Depends(current_user)):
     area = get_area(area_id, user_id)
     rows = sb("GET", "area_history", {
         "area_id": f"eq.{area_id}", "source": "eq.hansen", "order": "year.asc", "limit": "200",
-        "select": "source,year,forest_ha,forest_pct,loss_ha,valid_pct,scenes,note"}) or []
-    return {"status": area.get("history_status"), "rows": rows,
-            "summary": area.get("history_summary")}
+        "select": "year,forest_ha,forest_pct,loss_ha,note"}) or []
+    facts = insights.facts_from_rows(rows)
+    summary, by_ai = area.get("history_summary"), bool(area.get("history_summary_ai"))
+    if facts and not summary:           # never an empty card
+        summary, by_ai = insights.rule_summary(facts), False
+    return {"status": area.get("history_status"), "rows": rows, "facts": facts,
+            "summary": summary or "", "summary_ai": by_ai}
 
 
 @app.post("/api/areas/{area_id}/history")
@@ -201,7 +206,7 @@ def start_history(area_id: str, user_id=Depends(current_user)):
     return {"started": True}
 
 
-# ---------------- loss patches on the map, ----------------
+# ---------------- loss patches on the map ----------------
 @app.get("/api/areas/{area_id}/patches")
 def area_patches(area_id: str, user_id=Depends(current_user)):
     get_area(area_id, user_id)
@@ -260,8 +265,8 @@ def telegram_connect(t: TokenIn, user_id=Depends(current_user)):
        {"user_id": user_id, "bot_token_enc": fernet.encrypt(token.encode()).decode(),
         "chat_id": chat_id},
        prefer="resolution=merge-duplicates,return=representation")
-    tg(token, "sendMessage", chat_id=chat_id,
-       text="Forest Watch is connected. You will receive forest loss alerts here.")
+    tg(token, "sendMessage", chat_id=chat_id, parse_mode="HTML",
+       text="✅ <b>Forest Watch is connected</b>\nYou will receive forest loss and fire alerts here.")
     return {"connected": True}
 
 
