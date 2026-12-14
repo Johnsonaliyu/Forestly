@@ -2,161 +2,29 @@ import os
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import numpy as np
-
-import geo
+import gee
 from common import log, notify, notify_photo, parse_ts, sb, update_area
 
-# ---------- Detection settings (tune these) ----------
-STAC_URL = "https://earth-search.aws.element84.com/v1"
-MAX_CLOUD = 40            # skip scenes with more than this % cloud
+# ---------- Settings (the detection rules themselves are at the top of gee.py) ----------
 RECENT_DAYS = 40          # "recent" window = last 40 days
 BASE_START_DAYS = 405     # baseline window = 405 to 325 days ago (same season last year)
 BASE_END_DAYS = 325
-FOREST_NDVI = 0.6         # pixel counts as forest in baseline if NDVI above this
-NDVI_DROP = -0.25         # NDVI must fall by more than this
-NBR_DROP = -0.20          # NBR must also fall by more than this
-RECENT_NDVI_MAX = 0.5     # recent NDVI must be below this (a still-green patch is not a clearing)
-PIXEL_HA = 0.04           # 20 m pixel; history.py uses it. Real size is computed per area here
 MIN_HA = 0.5              # minimum loss to count as a detection
 CONFIRM_SCENES = 2        # detection must repeat on this many new scene dates
 MIN_VALID_FRACTION = 0.5  # need clear pixels over at least half the area
 ALERT_COOLDOWN_DAYS = 21
 
 
-def pick_resolution(radius_km):
-    """Bigger areas use coarser pixels so memory and run time stay manageable."""
-    if radius_km <= 5:
-        return 20
-    if radius_km <= 15:
-        return 40
-    if radius_km <= 30:
-        return 60
-    return 100
-
-
-def max_scenes_for(radius_km):
-    return 10 if radius_km <= 5 else 30
-
-
-def bbox_from_point(lat, lng, radius_km):
-    dlat = radius_km / 111.0
-    dlng = radius_km / (111.0 * np.cos(np.radians(lat)))
-    return [lng - dlng, lat - dlat, lng + dlng, lat + dlat]
-
-
-def utm_crs(lng):
-    zone = int((lng + 180) // 6) + 1
-    return f"EPSG:{32600 + zone}"  # Nigeria is entirely in the northern hemisphere
-
-
-def search_items(catalog, bbox, start, end, max_scenes):
-    s = catalog.search(
-        collections=["sentinel-2-l2a"],
-        bbox=bbox,
-        datetime=f"{start:%Y-%m-%dT%H:%M:%SZ}/{end:%Y-%m-%dT%H:%M:%SZ}",
-        query={"eo:cloud_cover": {"lt": MAX_CLOUD}},
-        max_items=250,
-    )
-    items = list(s.items())
-    if not items:
-        return [], None
-    newest = max(i.datetime for i in items)
-    items.sort(key=lambda i: i.properties.get("eo:cloud_cover", 100))
-    return items[:max_scenes], newest
-
-
-def build_composite(items, bbox, crs, res):
-    """Median indices and colours over cloud-free pixels of the given scenes."""
-    from odc.stac import configure_rio, load
-
-    configure_rio(cloud_defaults=True, aws={"aws_unsigned": True})
-    ds = load(items, bands=["red", "green", "blue", "nir", "swir22", "scl"], bbox=bbox,
-              resolution=res, crs=crs, groupby="solar_day")
-
-    # SCL classes removed: 0 no data, 1 saturated, 3 cloud shadow, 8/9 cloud, 10 cirrus
-    clear = ~ds.scl.isin([0, 1, 3, 8, 9, 10])
-    valid = clear & (ds.red > 0) & (ds.nir > 0) & (ds.swir22 > 0)
-
-    def refl(band):
-        # Scenes after Jan 2022 carry a -1000 offset: reflectance = (DN - 1000) / 10000
-        return ((band.astype("float32") - 1000.0) / 10000.0).clip(min=0).where(valid)
-
-    red, green, blue = refl(ds.red), refl(ds.green), refl(ds.blue)
-    nir, swir = refl(ds.nir), refl(ds.swir22)
-
-    def med(a):
-        return a.median("time", skipna=True).values
-
-    ndvi = ((nir - red) / (nir + red)).where((nir + red) > 0)
-    nbr = ((nir - swir) / (nir + swir)).where((nir + swir) > 0)
-    return {"ndvi": med(ndvi), "nbr": med(nbr), "red": med(red), "green": med(green),
-            "blue": med(blue), "swir": med(swir), "x": ds.x.values, "y": ds.y.values}
-
-
-def polygon_mask(area, x, y, crs):
-    """True for pixels inside the user's drawn boundary; None for pin-and-radius areas."""
-    ring = geo.area_ring(area)
-    if not ring:
-        return None
-    from rasterio.warp import transform
-
-    xs, ys = transform("EPSG:4326", crs, [p[0] for p in ring], [p[1] for p in ring])
-    px = np.asarray(x, dtype="float64")[None, :]
-    py = np.asarray(y, dtype="float64")[:, None]
-    inside = np.zeros((len(y), len(x)), dtype=bool)
-    j = len(xs) - 1
-    for i in range(len(xs)):
-        xi, yi, xj, yj = xs[i], ys[i], xs[j], ys[j]
-        if yi != yj:
-            inside ^= ((yi > py) != (yj > py)) & (px < (xj - xi) * (py - yi) / (yj - yi) + xi)
-        j = i
-    return inside
-
-
-def detect_loss(base, recent, res, inside=None):
-    """Returns {"ha", "mask", "pixel_ha"}, or None if too little clear imagery."""
-    from scipy import ndimage
-
-    pixel_ha = res * res / 10000.0
-    min_patch = max(3, int(MIN_HA / pixel_ha))   # 12 pixels at 20 m, 3 pixels at 100 m
-
-    b_ndvi, b_nbr, r_ndvi, r_nbr = base["ndvi"], base["nbr"], recent["ndvi"], recent["nbr"]
-    if b_ndvi.shape != r_ndvi.shape:
-        return None
-    both = (np.isfinite(b_ndvi) & np.isfinite(r_ndvi)
-            & np.isfinite(b_nbr) & np.isfinite(r_nbr))
-    total = both.size
-    if inside is not None and inside.shape == both.shape:
-        both &= inside
-        total = int(inside.sum())
-    if total == 0 or both.sum() / total < MIN_VALID_FRACTION:
-        return None
-    loss = (both & (b_ndvi > FOREST_NDVI)
-            & ((r_ndvi - b_ndvi) < NDVI_DROP)
-            & ((r_nbr - b_nbr) < NBR_DROP)
-            & (r_ndvi < RECENT_NDVI_MAX))
-    labels, n = ndimage.label(loss)
-    if n == 0:
-        return {"ha": 0.0, "mask": None, "pixel_ha": pixel_ha}
-    sizes = ndimage.sum(loss, labels, index=np.arange(1, n + 1))
-    keep = np.zeros(n + 1, dtype=bool)
-    keep[1:] = sizes >= min_patch
-    return {"ha": float(sizes[sizes >= min_patch].sum()) * pixel_ha,
-            "mask": keep[labels], "pixel_ha": pixel_ha}
-
-
 def maps_link(area):
     return f"https://www.google.com/maps?q={area['lat']},{area['lng']}"
 
 
-def run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newest):
+def run_cause_analysis(area, aoi, det, base, recent, res, newest):
     """Never lets a failure here block the normal loss alert."""
     try:
         from cause import analyze_patches
 
-        info = analyze_patches(area, result["mask"], result["pixel_ha"], base, recent,
-                               catalog, bbox, crs, res)
+        info = analyze_patches(area, aoi, det["big"], base, recent, res)
     except Exception:
         log.exception("Cause analysis failed (alerts still work)")
         return None
@@ -187,56 +55,51 @@ def send_alert(area, text, cause):
 
 
 def check_area(area, manual=False):
-    from pystac_client import Client
-
+    gee.init()
     now = datetime.now(timezone.utc)
     aid = area["id"]
-    bbox = geo.area_bbox(area)
-    crs = utm_crs(area["lng"])
-    res = pick_resolution(area["radius_km"])
-    cap = max_scenes_for(area["radius_km"])
-    catalog = Client.open(STAC_URL)
+    aoi = gee.aoi_geometry(area)
+    res = gee.pick_resolution(area["radius_km"])
+    day = lambda n: (now - timedelta(days=n)).strftime("%Y-%m-%d")
 
-    recent_items, newest = search_items(
-        catalog, bbox, now - timedelta(days=RECENT_DAYS), now, cap)
-    if not recent_items:
+    recent_col = gee.s2_collection(aoi, day(RECENT_DAYS), day(-1))
+    base_col = gee.s2_collection(aoi, day(BASE_START_DAYS), day(BASE_END_DAYS))
+    (n_recent, newest_ms), (n_base, _) = gee.counts(recent_col, base_col)
+
+    if not n_recent:
         msg = f"No clear Sentinel-2 imagery in the last {RECENT_DAYS} days"
         update_area(aid, status=msg, last_checked=now.isoformat())
         if manual:
             notify(area["user_id"], f"Check for {area['name']}: {msg}.")
         return
+    newest = datetime.fromtimestamp(newest_ms / 1000.0, timezone.utc)
 
     last_scene = parse_ts(area.get("last_scene_date"))
     if not manual and last_scene and newest <= last_scene:
         update_area(aid, status="No new imagery since last check", last_checked=now.isoformat())
         return
 
-    base_items, _ = search_items(
-        catalog, bbox,
-        now - timedelta(days=BASE_START_DAYS), now - timedelta(days=BASE_END_DAYS), cap)
-    if not base_items:
+    if not n_base:
         msg = "No clear baseline imagery found"
         update_area(aid, status=msg, last_checked=now.isoformat())
         if manual:
             notify(area["user_id"], f"Check for {area['name']}: {msg}.")
         return
 
-    base = build_composite(base_items, bbox, crs, res)
-    recent = build_composite(recent_items, bbox, crs, res)
-    inside = polygon_mask(area, recent["x"], recent["y"], crs)
-    result = detect_loss(base, recent, res, inside)
+    base, recent = gee.composite(base_col), gee.composite(recent_col)
+    det = gee.detect(base, recent, aoi, res, MIN_HA)
 
-    if result is None:
+    if det["valid"] < MIN_VALID_FRACTION:
         msg = "Too much cloud to judge (not enough clear pixels)"
         update_area(aid, status=msg, last_checked=now.isoformat())
         if manual:
             notify(area["user_id"], f"Check for {area['name']}: {msg}.")
         return
 
-    loss_ha = result["ha"]
+    loss_ha = det["loss_ha"]
     cause = None
-    if loss_ha >= MIN_HA and result["mask"] is not None:
-        cause = run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newest)
+    if loss_ha >= MIN_HA:
+        cause = run_cause_analysis(area, aoi, det, base, recent, res, newest)
     extra = f"\n{cause['summary']}" if cause else "\nLikely cause: Unclear"
 
     if manual:
@@ -285,10 +148,10 @@ def check_area(area, manual=False):
 def safe_check(area, manual=False):
     try:
         check_area(area, manual)
-    except Exception:
+    except Exception as ex:
         log.exception("Check failed for area %s", area.get("id"))
         try:
-            update_area(area["id"], status="Check failed, will retry",
+            update_area(area["id"], status=f"Check failed ({type(ex).__name__}), will retry",
                         last_checked=datetime.now(timezone.utc).isoformat())
         except Exception:
             pass
@@ -311,4 +174,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-        
