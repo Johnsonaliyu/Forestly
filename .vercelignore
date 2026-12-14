@@ -7,3 +7,5 @@ fires.py
 requirements-worker.txt
 requirements-fires.txt
 .github
+messages.py
+requirements-history.txt
