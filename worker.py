@@ -1,4 +1,3 @@
-import html
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -6,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 import geo
+import messages
 from common import log, notify, notify_photo, parse_ts, sb, update_area
 
 # ---------- Detection settings (tune these) ----------
@@ -18,7 +18,6 @@ FOREST_NDVI = 0.6         # pixel counts as forest in baseline if NDVI above thi
 NDVI_DROP = -0.25         # NDVI must fall by more than this
 NBR_DROP = -0.20          # NBR must also fall by more than this
 RECENT_NDVI_MAX = 0.5     # recent NDVI must be below this (a still-green patch is not a clearing)
-PIXEL_HA = 0.04           # 20 m pixel; history.py uses it. Real size is computed per area here
 MIN_HA = 0.5              # minimum loss to count as a detection
 CONFIRM_SCENES = 2        # detection must repeat on this many new scene dates
 MIN_VALID_FRACTION = 0.5  # need clear pixels over at least half the area
@@ -174,22 +173,12 @@ def run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newe
 
 
 def send_alert(area, text, cause):
-    """Sends the formatted text, then the before/after picture."""
-    sent = notify(area["user_id"], text, html=True)
+    """Sends the message and then the before/after picture."""
+    sent = notify(area["user_id"], text)
     if sent and cause and cause.get("image"):
         notify_photo(area["user_id"], cause["image"],
-                     "BEFORE (left) and AFTER (right). The red outline is the detected loss.")
+                     "<b>Before</b> (left) and <b>after</b> (right). The red outline is the detected loss.")
     return sent
-
-
-def format_alert(area, title, note, loss_ha, cause):
-    name = html.escape(area["name"], quote=False)
-    link = f"https://www.google.com/maps?q={area['lat']},{area['lng']}"
-    body = cause["summary"] if cause and cause["summary"] else "🔎 <b>Most likely:</b> Unclear"
-    return (f"🌳 <b>{title}</b>\n<b>{name}</b>\n{note}\n\n"
-            f"📉 <b>{loss_ha:.1f} ha</b> of possible forest loss\n"
-            f"📍 <a href=\"{link}\">Open on map</a>\n\n{body}\n\n"
-            "⚠️ <i>Automatic estimate from satellite data. Please verify on the ground.</i>")
 
 
 def check_area(area, manual=False):
@@ -197,6 +186,7 @@ def check_area(area, manual=False):
 
     now = datetime.now(timezone.utc)
     aid = area["id"]
+    name = area["name"]
     bbox = geo.area_bbox(area)
     crs = utm_crs(area["lng"])
     res = pick_resolution(area["radius_km"])
@@ -206,10 +196,11 @@ def check_area(area, manual=False):
     recent_items, newest = search_items(
         catalog, bbox, now - timedelta(days=RECENT_DAYS), now, cap)
     if not recent_items:
-        msg = f"No clear Sentinel-2 imagery in the last {RECENT_DAYS} days"
-        update_area(aid, status=msg, last_checked=now.isoformat())
+        update_area(aid, status=f"No clear Sentinel-2 imagery in the last {RECENT_DAYS} days",
+                    last_checked=now.isoformat())
         if manual:
-            notify(area["user_id"], f"Check for {area['name']}: {msg}.")
+            notify(area["user_id"], messages.notice(
+                name, f"No clear satellite imagery in the last {RECENT_DAYS} days."))
         return
 
     last_scene = parse_ts(area.get("last_scene_date"))
@@ -221,10 +212,9 @@ def check_area(area, manual=False):
         catalog, bbox,
         now - timedelta(days=BASE_START_DAYS), now - timedelta(days=BASE_END_DAYS), cap)
     if not base_items:
-        msg = "No clear baseline imagery found"
-        update_area(aid, status=msg, last_checked=now.isoformat())
+        update_area(aid, status="No clear baseline imagery found", last_checked=now.isoformat())
         if manual:
-            notify(area["user_id"], f"Check for {area['name']}: {msg}.")
+            notify(area["user_id"], messages.notice(name, "No clear baseline imagery found."))
         return
 
     base = build_composite(base_items, bbox, crs, res)
@@ -233,26 +223,27 @@ def check_area(area, manual=False):
     result = detect_loss(base, recent, res, inside)
 
     if result is None:
-        msg = "Too much cloud to judge (not enough clear pixels)"
-        update_area(aid, status=msg, last_checked=now.isoformat())
+        update_area(aid, status="Too much cloud to judge (not enough clear pixels)",
+                    last_checked=now.isoformat())
         if manual:
-            notify(area["user_id"], f"Check for {area['name']}: {msg}.")
+            notify(area["user_id"], messages.notice(
+                name, "Too much cloud to judge this time (not enough clear pixels)."))
         return
 
     loss_ha = result["ha"]
     cause = None
     if loss_ha >= MIN_HA and result["mask"] is not None:
         cause = run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newest)
+    report = cause["report"] if cause else None
 
     if manual:
-        small = loss_ha < MIN_HA
-        status = f"Manual check: about {loss_ha:.1f} ha possible loss"
-        update_area(aid, status=status, last_checked=now.isoformat())
-        if small:
-            notify(area["user_id"], f"✅ <b>{html.escape(area['name'], quote=False)}</b>\n"
-                   f"No significant forest loss found ({loss_ha:.1f} ha).", html=True)
+        update_area(aid, status=f"Manual check: about {loss_ha:.1f} ha possible loss",
+                    last_checked=now.isoformat())
+        if loss_ha >= MIN_HA:
+            text = messages.loss_alert(name, loss_ha, maps_link(area), res, report, manual=True)
         else:
-            send_alert(area, format_alert(area, "Manual check", "Not yet confirmed", loss_ha, cause), cause)
+            text = messages.all_clear(name, loss_ha)
+        send_alert(area, text, cause)
         return
 
     pending = int(area.get("pending_count") or 0)
@@ -266,8 +257,9 @@ def check_area(area, manual=False):
                 "detected_at": f"gte.{(now - timedelta(days=ALERT_COOLDOWN_DAYS)).isoformat()}",
                 "select": "id", "limit": "1"})
             if not recent_alert:
-                note = f"Seen on {CONFIRM_SCENES} recent satellite passes"
-                sent = send_alert(area, format_alert(area, "Forest loss alert", note, loss_ha, cause), cause)
+                text = messages.loss_alert(name, loss_ha, maps_link(area), res, report,
+                                           passes=CONFIRM_SCENES)
+                sent = send_alert(area, text, cause)
                 row = {"area_id": aid, "loss_ha": loss_ha, "sent": sent,
                        "cause": cause["top"] if cause else "Unclear"}
                 if cause and cause.get("protected"):
