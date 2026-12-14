@@ -1,8 +1,8 @@
 worker.py
 history.py
 cause.py
+gee.py
 geo.py
-firms.py
 fires.py
 requirements-worker.txt
 requirements-fires.txt
