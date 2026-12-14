@@ -1,19 +1,18 @@
-"""Near-real-time fire alerts from NASA FIRMS. Runs every few hours on GitHub Actions."""
+"""Fire alerts from NASA's VIIRS detections as copied into Earth Engine. Runs every few hours."""
 import os
 
-import firms
+import gee
 import geo
 from common import log, notify, sb
 
-MAP_KEY = os.getenv("FIRMS_MAP_KEY", "").strip()
-LOOKBACK_DAYS = 2        # each run looks at the last two days; hotspots already seen are skipped
+LOOKBACK_DAYS = 2        # each run looks at the last two days; detections already seen are skipped
 
 
 def connected_users():
     return {r["user_id"] for r in (sb("GET", "telegram_connections", {"select": "user_id"}) or [])}
 
 
-def fire_message(area, new):
+def fire_message(area, aoi, new):
     clusters = {}
     for h in new:
         key = (round(h["latitude"], 2), round(h["longitude"], 2))   # about 1 km cells
@@ -25,9 +24,9 @@ def fire_message(area, new):
 
     pas = None
     try:
-        pas = geo.fetch_protected(geo.area_bbox(area))
+        pas = gee.protected_areas(aoi)
     except Exception as ex:
-        log.warning("Protected areas unavailable for the fire message (%s)", str(ex)[:80])
+        log.warning("Protected areas unavailable for the fire message (%s)", type(ex).__name__)
 
     lines = [f"Fire alert: {area['name']}",
              f"NASA satellites detected {len(new)} new fire detection(s) at {len(ranked)} "
@@ -40,19 +39,18 @@ def fire_message(area, new):
     if len(ranked) > 3:
         lines.append(f"...and {len(ranked) - 3} more location(s).")
     lines.append("A detection means a satellite saw intense heat in a pixel about 375 m wide. "
-                 "It can be a crop fire, a gas flare or a wildfire, so please verify.")
+                 "It can be a crop fire, a gas flare or a wildfire, so please verify. "
+                 "Earth Engine's copy of the NASA data can run a day or more behind.")
     return "\n".join(lines)
 
 
 def check_area(area):
-    rows, errors = firms.fetch_hotspots(MAP_KEY, geo.area_bbox(area), days=LOOKBACK_DAYS)
+    aoi = gee.aoi_geometry(area)
     hits = {}
-    for h in rows:
+    for h in gee.viirs_hotspots(aoi, LOOKBACK_DAYS):
         if geo.in_area(area, h["longitude"], h["latitude"]):
             hits[(h["source"], h["acq_date"], h["acq_time"], h["latitude"], h["longitude"])] = h
     if not hits:
-        if errors:
-            log.warning("Area %s: %d FIRMS request(s) failed", area["id"], errors)
         return 0
     payload = [{"area_id": area["id"], "source": h["source"], "acq_date": h["acq_date"],
                 "acq_time": h["acq_time"], "latitude": h["latitude"], "longitude": h["longitude"],
@@ -62,14 +60,12 @@ def check_area(area):
              {"on_conflict": "area_id,source,acq_date,acq_time,latitude,longitude"}, payload,
              prefer="resolution=ignore-duplicates,return=representation") or []
     if new:
-        notify(area["user_id"], fire_message(area, new))
+        notify(area["user_id"], fire_message(area, aoi, new))
     return len(new)
 
 
 def main():
-    if not MAP_KEY:
-        log.error("FIRMS_MAP_KEY is not set, so there is nothing to check")
-        return
+    gee.init()
     users = connected_users()
     areas = [a for a in (sb("GET", "watch_areas", {"select": "*"}) or []) if a["user_id"] in users]
     total = 0
@@ -77,10 +73,9 @@ def main():
         try:
             total += check_area(area)
         except Exception as ex:
-            log.warning("Fire check failed for area %s (%s)", area["id"], type(ex).__name__)
+            log.warning("Fire check failed for area %s (%s: %s)", area["id"], type(ex).__name__, str(ex)[:120])
     log.info("Fire check finished: %d area(s), %d new detection(s)", len(areas), total)
 
 
 if __name__ == "__main__":
     main()
-      
