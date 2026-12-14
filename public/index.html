@@ -46,6 +46,14 @@
   .leaflet-popup-content{margin:12px 14px;font-size:14px;line-height:1.4}
   .leaflet-popup-tip{border-radius:0;box-shadow:none}
   .leaflet-bar,.leaflet-bar a{border-radius:0 !important}
+  #histCard{background:#f3f2e9;color:#1f2a1f;--g:#1f4d2b}
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+  .box{background:#fff;border:1px solid #d8d6c4;padding:12px;margin-bottom:14px}
+  .tiles .box{margin:0;font-size:13px}.tiles b{display:block;font-size:22px}
+  #hSum{border-left:6px solid var(--g);line-height:1.6}
+  #histCard button{background:var(--g);border:2px solid var(--g)}
+  #histCard button.line{background:transparent;color:var(--g)}
+  .chartwrap{height:250px}
 </style>
 </head>
 <body>
@@ -73,7 +81,6 @@
     </ol>
     <input id="tgToken" type="password" placeholder="Bot token" autocomplete="off">
     <button onclick="connectTelegram()">Connect</button>
-    <button id="tgButtonsBtn" class="alt hidden" onclick="enableButtons()">Turn on alert buttons</button>
     <button class="danger" onclick="disconnectTelegram()">Disconnect and delete token</button>
     <div id="tgMsg" class="msg"></div>
   </div>
@@ -119,23 +126,24 @@
   <div id="histCard" class="card hidden">
     <h2 id="histTitle">Forest cover history</h2>
     <div id="histStatus" class="small"></div>
-    <button onclick="runHistory()">Run / refresh analysis</button>
-    <button class="alt" onclick="closeHistory()">Close</button>
     <div id="histMsg" class="msg"></div>
     <div id="histBody" class="hidden">
-      <canvas id="histChart" height="230"></canvas>
-      <label class="small"><input type="checkbox" id="idxMode" onchange="renderHistory()">Compare trends (index, common start year = 100)</label>
-      <h2 style="margin-top:12px">Compare two years</h2>
-      From <select id="yFrom" onchange="renderCompare()"></select>
-      to <select id="yTo" onchange="renderCompare()"></select>
-      <div id="cmpTable"></div>
-      <div class="small">
-        Hansen: tree cover of 30% or more in 2000, minus yearly loss (it does not add regrowth back, and plantations count as forest).
-        Sentinel-2: dry-season (Nov to Feb) NDVI above 0.6; "2026" means Nov 2025 to Feb 2026. Missing years had too few clear images.
-        The two sources define forest differently, so compare their trends rather than their exact hectares.
-        For drawn boundaries the history uses the boundary's bounding square.
+      <div class="tiles">
+        <div class="box"><span id="hLastL"></span><b id="hLast"></b></div>
+        <div class="box"><span id="hPctL"></span><b id="hPct" style="color:#992d12"></b></div>
+        <div class="box">Biggest drop<b id="hBig"></b></div>
       </div>
+      <div class="box" id="hSum"><b style="color:var(--g)">✨ What this means</b>
+        <p id="hText"></p><div class="small" id="hNote"></div></div>
+      <div class="box"><div class="chartwrap"><canvas id="histChart"></canvas></div>
+        <div class="small">Source: Hansen Global Forest Change, tree cover of 30% or more. Plantations count as forest; regrowth is not added back.</div></div>
+      <div id="cmp" class="hidden box">
+        From <select id="yFrom" onchange="renderCompare()"></select> to <select id="yTo" onchange="renderCompare()"></select>
+        <div id="cmpTable"></div></div>
     </div>
+    <button onclick="runHistory()">Refresh analysis</button>
+    <button class="line" onclick="$('cmp').classList.toggle('hidden')">Compare two years</button>
+    <button class="line" onclick="closeHistory()">Close</button>
   </div>
 
   <div class="card">
@@ -153,7 +161,7 @@
 if (window.Chart) { Chart.defaults.font.family = '"Archivo", system-ui, sans-serif'; Chart.defaults.font.weight = 500; Chart.defaults.color = '#111'; }
 let db, map, marker, rect, picked = null, currentUser = null, pollTimer = null;
 let mode = 'circle', drawPts = [], drawGroup = null;
-let histArea = null, histRows = [], histChart = null, histTimer = null;
+let histArea = null, histRows = [], histChart = null, histSummary = null, histTimer = null;
 let lossMap = null, lossGroup = null, lossArea = null, lossData = [];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -362,8 +370,7 @@ function closeLoss() { $('lossCard').classList.add('hidden'); lossArea = null; }
 
 function patchStyle(p) {
   const c = CAUSE_COLOR[p.cause] || '#ffffff';
-  if (p.feedback === 'false_alarm') return { color: '#555', weight: 2, dashArray: '4 4', fillColor: '#999', fillOpacity: 0.15 };
-  return { color: '#111', weight: p.feedback === 'real' ? 5 : 2, fillColor: c, fillOpacity: 0.7 };
+  return { color: '#111', weight: 2, fillColor: c, fillOpacity: 0.7 };
 }
 function patchPopup(p) {
   return `<b>Patch #${p.patch_no}</b>: ${Number(p.area_ha).toFixed(2)} ha<br>
@@ -405,24 +412,9 @@ function renderPatchList() {
     zoom.onclick = () => { const b = p._layer && p._layer.getBounds ? p._layer.getBounds() : null;
       if (b) lossMap.fitBounds(b, { maxZoom: 17, padding: [30, 30] }); else lossMap.setView([p.lat, p.lng], 16);
       if (p._layer) p._layer.openPopup(); $('lossMap').scrollIntoView({ behavior: 'smooth' }); };
-    const real = document.createElement('button'); real.textContent = 'Real'; real.className = 'sm' + (p.feedback === 'real' ? '' : ' off');
-    real.onclick = () => sendFeedback(p, 'real');
-    const fa = document.createElement('button'); fa.textContent = 'False alarm'; fa.className = 'danger sm' + (p.feedback === 'false_alarm' ? '' : ' off');
-    fa.onclick = () => sendFeedback(p, 'false_alarm');
-    d.appendChild(zoom); d.appendChild(real); d.appendChild(fa); box.appendChild(d);
+    d.appendChild(zoom); box.appendChild(d);
   });
 }
-async function sendFeedback(p, value) {
-  const next = p.feedback === value ? null : value;     // tapping the same button again clears it
-  try {
-    await api(`/api/patches/${p.id}/feedback`, { method: 'POST', body: JSON.stringify({ feedback: next }) });
-    p.feedback = next;
-    if (p._layer && p._layer.setStyle) p._layer.setStyle(patchStyle(p));
-    renderPatchList();
-    say('lossMsg', next ? 'Saved, thank you.' : 'Answer cleared.', true);
-  } catch (e) { say('lossMsg', e.message, false); }
-}
-
 // ---------- Forest cover history ----------
 async function openHistory(a) {
   histArea = a; histRows = [];
@@ -444,7 +436,7 @@ async function loadHistory() {
   try {
     const d = await api(`/api/areas/${id}/history`);
     if (!histArea || histArea.id !== id) return;
-    histRows = d.rows || [];
+    histRows = d.rows || []; histSummary = d.summary;
     $('histStatus').textContent = d.status || 'Not analyzed yet. Press "Run / refresh analysis".';
     renderHistory();
     if (d.status === 'Analyzing...') histTimer = setTimeout(loadHistory, 15000);
@@ -458,52 +450,57 @@ async function runHistory() {
     loadHistory();
   } catch (e) { say('histMsg', e.message, false); }
 }
-function srcMap(src) {
-  const m = {}; histRows.filter(r => r.source === src).forEach(r => { m[r.year] = r; }); return m;
-}
 function renderHistory() {
-  const H = srcMap('hansen'), S = srcMap('sentinel2');
-  const years = [...new Set(histRows.map(r => r.year))].sort((a, b) => a - b);
-  $('histBody').classList.toggle('hidden', !years.length);
-  if (!years.length) return;
-  let hv = years.map(y => H[y] && H[y].forest_ha != null ? H[y].forest_ha : null);
-  let sv = years.map(y => S[y] && S[y].forest_ha != null ? S[y].forest_ha : null);
-  let label = 'Forest (ha)';
-  if ($('idxMode').checked) {
-    const i0 = years.findIndex((y, i) => hv[i] != null && sv[i] != null);
-    const bh = i0 >= 0 ? hv[i0] : hv.find(v => v != null);
-    const bs = i0 >= 0 ? sv[i0] : sv.find(v => v != null);
-    hv = hv.map(v => v != null && bh ? v / bh * 100 : null);
-    sv = sv.map(v => v != null && bs ? v / bs * 100 : null);
-    label = 'Index (common start = 100)';
-  }
+  const rows = histRows.filter(r => r.forest_ha != null);
+  $('histBody').classList.toggle('hidden', !rows.length);
+  if (!rows.length) return;
+  const years = rows.map(r => r.year), vals = rows.map(r => r.forest_ha);
+  const first = rows[0], last = rows[rows.length - 1];
+  const big = rows.reduce((m, r) => (r.loss_ha || 0) > (m.loss_ha || 0) ? r : m, first);
+  const bi = rows.indexOf(big), bigHa = big.loss_ha || 0;
+  const pct = first.forest_ha ? Math.round((first.forest_ha - last.forest_ha) / first.forest_ha * 100) : 0;
+  $('hLastL').textContent = 'Forest in ' + last.year; $('hLast').textContent = last.forest_ha.toFixed(1) + ' ha';
+  $('hPctL').textContent = 'Lost since ' + first.year; $('hPct').textContent = (pct > 0 ? '−' : '') + pct + '%';
+  $('hBig').textContent = bigHa ? big.year : 'None';
+  $('hText').textContent = histSummary || `This area had about ${first.forest_ha.toFixed(1)} ha of forest in ${first.year} and ${last.forest_ha.toFixed(1)} ha in ${last.year}. The data alone cannot show the cause.`;
+  $('hNote').textContent = histSummary ? 'Written automatically from the figures above. Please verify on the ground.' : 'Refresh the analysis for a full summary.';
+  const mark = { id: 'mark', afterDatasetsDraw(c) {
+    const pt = c.getDatasetMeta(0).data[bi];
+    if (!bigHa || !pt) return;
+    const x = c.ctx, a = c.chartArea, text = `${big.year}: about ${bigHa.toFixed(1)} ha lost`;
+    x.save();
+    x.strokeStyle = '#f2a900'; x.lineWidth = 2; x.setLineDash([5, 4]);
+    x.beginPath(); x.moveTo(pt.x, a.top); x.lineTo(pt.x, a.bottom); x.stroke(); x.setLineDash([]);
+    x.font = '600 12px Archivo, sans-serif';
+    const w = x.measureText(text).width + 16;
+    const left = pt.x + 10 + w > a.right ? pt.x - 10 - w : pt.x + 10;
+    const top = Math.max(a.top, pt.y - 40);
+    x.fillStyle = '#f2a900'; x.fillRect(left, top, w, 26);
+    x.fillStyle = '#111'; x.textBaseline = 'middle'; x.fillText(text, left + 8, top + 13);
+    x.beginPath(); x.arc(pt.x, pt.y, 6, 0, 7); x.fillStyle = '#f2a900'; x.fill();
+    x.setLineDash([]); x.strokeStyle = '#111'; x.stroke(); x.restore();
+  } };
   if (histChart) histChart.destroy();
   histChart = new Chart($('histChart'), {
-    type: 'line',
-    data: { labels: years, datasets: [
-      { label: 'Hansen (tree cover 30%+)', data: hv, borderColor: '#00843d', backgroundColor: '#00843d', borderWidth: 3, spanGaps: false, tension: 0.2, pointRadius: 3 },
-      { label: 'Sentinel-2 (NDVI > 0.6)', data: sv, borderColor: '#111', backgroundColor: '#111', borderWidth: 3, borderDash: [8, 5], spanGaps: false, tension: 0.2, pointRadius: 4, pointStyle: 'rectRot' } ] },
-    options: { responsive: true, scales: { y: { title: { display: true, text: label } } } }
+    type: 'line', plugins: [mark],
+    data: { labels: years, datasets: [{ data: vals, borderColor: '#1f4d2b', backgroundColor: '#dcebd8', fill: true, borderWidth: 3, pointRadius: 0, pointHitRadius: 10 }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 6, maxRotation: 0 } },
+        y: { beginAtZero: true, grid: { color: '#e5e3d3' }, ticks: { maxTicksLimit: 5, callback: v => v + ' ha' } } } }
   });
   const opts = years.map(y => `<option>${y}</option>`).join('');
   const f = $('yFrom'), t = $('yTo'), pf = +f.value, pt = +t.value;
-  const firstS = years.find(y => S[y] && S[y].forest_ha != null);
   f.innerHTML = opts; t.innerHTML = opts;
-  f.value = years.includes(pf) ? pf : (firstS || years[0]);
-  t.value = years.includes(pt) ? pt : years[years.length - 1];
+  f.value = years.includes(pf) ? pf : first.year;
+  t.value = years.includes(pt) ? pt : last.year;
   renderCompare();
 }
 function renderCompare() {
-  const a = +$('yFrom').value, b = +$('yTo').value;
-  const rows = [['Hansen', 'hansen'], ['Sentinel-2', 'sentinel2']].map(([name, src]) => {
-    const m = srcMap(src), x = m[a], y = m[b];
-    if (!x || !y || x.forest_ha == null || y.forest_ha == null)
-      return `<tr><td>${name}</td><td colspan="4">No data for these years</td></tr>`;
-    const d = y.forest_ha - x.forest_ha, p = x.forest_ha ? d / x.forest_ha * 100 : 0;
-    return `<tr><td>${name}</td><td>${x.forest_ha.toFixed(0)}</td><td>${y.forest_ha.toFixed(0)}</td>
-      <td>${d >= 0 ? '+' : ''}${d.toFixed(0)}</td><td>${p >= 0 ? '+' : ''}${p.toFixed(1)}%</td></tr>`;
-  });
-  $('cmpTable').innerHTML = `<table><tr><th>Source</th><th>${a} (ha)</th><th>${b} (ha)</th><th>Change (ha)</th><th>Change</th></tr>${rows.join('')}</table>`;
+  const get = y => histRows.find(r => r.year === y);
+  const x = get(+$('yFrom').value), y = get(+$('yTo').value);
+  if (!x || !y) return;
+  const d = y.forest_ha - x.forest_ha, p = x.forest_ha ? d / x.forest_ha * 100 : 0;
+  $('cmpTable').innerHTML = `<p>${x.forest_ha.toFixed(1)} ha → ${y.forest_ha.toFixed(1)} ha<br><b>${d >= 0 ? '+' : ''}${d.toFixed(1)} ha (${p.toFixed(1)}%)</b></p>`;
 }
 
 // ---------- Telegram ----------
@@ -511,9 +508,8 @@ async function loadTelegram() {
   try {
     const s = await api('/api/telegram');
     $('tgState').textContent = s.connected
-      ? 'Telegram is connected. Real / False alarm buttons in alerts are ' + (s.buttons ? 'on.' : 'off.')
+      ? 'Telegram is connected.'
       : 'Telegram is not connected yet.';
-    $('tgButtonsBtn').classList.toggle('hidden', !s.connected || !!s.buttons);
   } catch (e) { $('tgState').textContent = e.message; }
 }
 async function connectTelegram() {
@@ -523,12 +519,6 @@ async function connectTelegram() {
   try {
     await api('/api/telegram/connect', { method: 'POST', body: JSON.stringify({ token }) });
     $('tgToken').value = ''; say('tgMsg', 'Connected. Check Telegram for a test message.', true); loadTelegram();
-  } catch (e) { say('tgMsg', e.message, false); }
-}
-async function enableButtons() {
-  try {
-    await api('/api/telegram/enable-buttons', { method: 'POST' });
-    say('tgMsg', 'Alert buttons are on. New alerts will have Real / False alarm buttons.', true); loadTelegram();
   } catch (e) { say('tgMsg', e.message, false); }
 }
 async function disconnectTelegram() {
