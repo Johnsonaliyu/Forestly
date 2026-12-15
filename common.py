@@ -46,6 +46,51 @@ def sb(method, table, params=None, body=None, prefer="return=representation"):
     return r.json() if r.content else None
 
 
+# ---------------- Supabase Storage (private bucket for alert pictures) ----------------
+IMAGE_BUCKET = "alert-images"
+
+
+def _storage_headers(extra=None):
+    h = {"apikey": SUPABASE_SERVICE_KEY}
+    if not SUPABASE_SERVICE_KEY.startswith("sb_"):
+        h["Authorization"] = f"Bearer {SUPABASE_SERVICE_KEY}"
+    if extra:
+        h.update(extra)
+    return h
+
+
+def storage_upload(path, data, content_type="image/png"):
+    r = httpx.post(f"{SUPABASE_URL}/storage/v1/object/{IMAGE_BUCKET}/{path}", content=data, timeout=60,
+                   headers=_storage_headers({"Content-Type": content_type, "x-upsert": "true"}))
+    if r.status_code >= 400:
+        log.error("Storage upload failed: %s %s", r.status_code, r.text[:200])
+        raise RuntimeError("Storage upload failed")
+
+
+def storage_sign(path, seconds=3600):
+    """A temporary link to a private picture, or None."""
+    r = httpx.post(f"{SUPABASE_URL}/storage/v1/object/sign/{IMAGE_BUCKET}/{path}", timeout=30,
+                   headers=_storage_headers({"Content-Type": "application/json"}),
+                   json={"expiresIn": seconds})
+    if r.status_code >= 400:
+        log.warning("Could not sign picture link: %s", r.status_code)
+        return None
+    url = r.json().get("signedURL") or r.json().get("signedUrl")
+    if not url:
+        return None
+    return url if url.startswith("http") else f"{SUPABASE_URL}/storage/v1{url if url.startswith('/') else '/' + url}"
+
+
+def storage_delete(paths):
+    if not paths:
+        return
+    r = httpx.request("DELETE", f"{SUPABASE_URL}/storage/v1/object/{IMAGE_BUCKET}", timeout=30,
+                      headers=_storage_headers({"Content-Type": "application/json"}),
+                      json={"prefixes": list(paths)})
+    if r.status_code >= 400:
+        log.warning("Could not delete stored pictures: %s", r.status_code)
+
+
 def parse_ts(s):
     if not s:
         return None
@@ -107,3 +152,4 @@ def notify_photo(user_id, png, caption=""):
     except Exception:
         log.warning("Could not send Telegram photo for user %s", user_id)
         return False
+    
