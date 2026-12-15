@@ -470,6 +470,92 @@ def chip_png(base, recent, mask, patch):
     return _to_png(img)
 
 
+# ---------------- sharper before / after picture (10 m crop around the biggest patch) ----------------
+CHIP_RES = 10            # metres per pixel, the satellite's own detail
+CHIP_SCENES = 5          # clearest scenes per side, merged with a median
+
+
+def _gamma_rgb(red, green, blue):
+    """Reflectance arrays to an 8-bit picture. Pixels with no clear view stay grey."""
+    a = np.stack([red, green, blue], axis=-1)
+    bad = ~np.isfinite(a).all(axis=-1)
+    a = np.nan_to_num(a, nan=0.0)
+    a = (np.clip(a / 0.25, 0, 1) ** 0.5 * 255).astype("uint8")   # brighten dark forest
+    a[bad] = (70, 70, 70)
+    return a
+
+
+def _load_rgb(items, chip_bbox, crs):
+    """Median true-colour picture at 10 m over the clear pixels of the given scenes."""
+    from odc.stac import load
+
+    ds = load(items[:CHIP_SCENES], bands=["red", "green", "blue", "scl"], bbox=chip_bbox,
+              resolution=CHIP_RES, crs=crs, groupby="solar_day")
+    clear = ~ds.scl.isin([0, 1, 3, 8, 9, 10]) & (ds.red > 0)
+
+    def refl(band):
+        return ((band.astype("float32") - 1000.0) / 10000.0).clip(min=0).where(clear)
+
+    def med(a):
+        return a.median("time", skipna=True).values
+
+    return (_gamma_rgb(med(refl(ds.red)), med(refl(ds.green)), med(refl(ds.blue))),
+            ds.x.values, ds.y.values)
+
+
+def _mask_on_grid(mask, grid, xs, ys):
+    """Looks up the coarse detection mask for every pixel of the finer picture grid."""
+    gx, gy = np.asarray(grid["x"], dtype="float64"), np.asarray(grid["y"], dtype="float64")
+    dx, dy = gx[1] - gx[0], gy[1] - gy[0]
+    ci = np.round((np.asarray(xs, dtype="float64") - gx[0]) / dx).astype(int)
+    ri = np.round((np.asarray(ys, dtype="float64") - gy[0]) / dy).astype(int)
+    out = np.zeros((len(ys), len(xs)), dtype=bool)
+    rok, cok = (ri >= 0) & (ri < mask.shape[0]), (ci >= 0) & (ci < mask.shape[1])
+    out[np.ix_(rok, cok)] = mask[np.ix_(ri[rok], ci[cok])]
+    return out
+
+
+def render_chip(left, right, loss):
+    """Smoothly enlarged BEFORE / AFTER side by side, red outline on the detected loss."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    h, w = left.shape[:2]
+    scale = max(1, math.ceil(400 / max(h, w)))
+    size = (w * scale, h * scale)
+
+    def big(a):
+        return np.asarray(Image.fromarray(a).resize(size, Image.BICUBIC)).copy()
+
+    lbig, rbig = big(left), big(right)
+    up = np.repeat(np.repeat(loss, scale, axis=0), scale, axis=1)
+    edge = up & ~ndimage.binary_erosion(up, iterations=2)
+    lbig[edge] = (255, 40, 40)
+    rbig[edge] = (255, 40, 40)
+    gap = np.full((lbig.shape[0], 8, 3), 255, dtype="uint8")
+    img = Image.fromarray(np.concatenate([lbig, gap, rbig], axis=1))
+    d = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.load_default(size=18)
+    except TypeError:
+        font = ImageFont.load_default()
+    for x0, text in ((0, "BEFORE"), (lbig.shape[1] + 8, "AFTER")):
+        d.rectangle([x0 + 4, 4, x0 + 4 + 12 * len(text) + 8, 28], fill=(0, 0, 0))
+        d.text((x0 + 8, 6), text, fill=(255, 255, 0), font=font)
+    return _to_png(img)
+
+
+def sharp_chip_png(patch, mask, grid, base_items, recent_items, crs, res):
+    """Same picture as chip_png, but from a small 10 m crop instead of the coarse check grid."""
+    extent_m = max(patch.get("_h", 10), patch.get("_w", 10)) * res
+    half_m = min(1500.0, max(500.0, extent_m * 1.5 + 150.0))
+    chip_bbox = geo.circle_bbox(patch["lat"], patch["lng"], half_m / 1000.0)
+    left, _, _ = _load_rgb(base_items, chip_bbox, crs)
+    right, xs, ys = _load_rgb(recent_items, chip_bbox, crs)
+    if left.shape != right.shape:                      # different footprints: do not guess
+        raise ValueError("before and after pictures differ in size")
+    return render_chip(left, right, _mask_on_grid(mask, grid, xs, ys))
+
+
 def _to_png(img):
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -509,7 +595,8 @@ def vision_opinion(png):
     b64 = base64.b64encode(png).decode()
     prompt = (
         "Two Sentinel-2 true-colour satellite chips of the same place: left is BEFORE, right is "
-        "AFTER. The red outline marks a forest-loss patch detected by an algorithm. Choose the "
+        "AFTER. The red outline marks a forest-loss patch detected by an algorithm on a coarse "
+        "grid, so it looks blocky. Choose the "
         "most likely cause: farming, logging_or_road, mining, fire, settlement_or_infrastructure, "
         "natural, or unclear. Say unclear if you are not sure. Reply with JSON only: "
         '{"cause": "...", "confidence": "low or medium", "reason": "one short sentence"}')
@@ -540,7 +627,8 @@ def nearest_fire_m(lng, lat, hotspots):
     return float(np.hypot((hotspots[:, 0] - lng) * 111320.0 * cos, (hotspots[:, 1] - lat) * 110574.0).min())
 
 
-def analyze_patches(area, mask, pixel_ha, base, recent, catalog, bbox, crs, res):
+def analyze_patches(area, mask, pixel_ha, base, recent, catalog, bbox, crs, res,
+                    base_items=None, recent_items=None):
     landcover, osm, pas, hotspots = None, None, None, None
     try:
         landcover = load_landcover(bbox, crs, res, mask.shape)
@@ -581,10 +669,17 @@ def analyze_patches(area, mask, pixel_ha, base, recent, catalog, bbox, crs, res)
         p["cause"], p["confidence"], p["reasons"] = classify_patch(p)
 
     png = None
-    try:
-        png = chip_png(base, recent, mask, patches[0])
-    except Exception as ex:
-        log.warning("Could not build the before/after picture (%s)", type(ex).__name__)
+    if base_items and recent_items:
+        try:
+            png = sharp_chip_png(patches[0], mask, recent, base_items, recent_items, crs, res)
+        except Exception as ex:
+            log.warning("Sharp before/after picture failed (%s: %s), using the coarse one",
+                        type(ex).__name__, str(ex)[:100])
+    if png is None:
+        try:
+            png = chip_png(base, recent, mask, patches[0])
+        except Exception as ex:
+            log.warning("Could not build the before/after picture (%s)", type(ex).__name__)
     vision = vision_opinion(png)
     report, top = summarize(patches, vision)
     inside = sorted({p["pa_text"] for p in patches if p["pa_inside"]})
@@ -611,3 +706,4 @@ def save_patches(area_id, scene_date, patches, vision):
               {"on_conflict": "area_id,scene_date,patch_no", "select": "id,patch_no"}, rows,
               prefer="resolution=merge-duplicates,return=representation") or []
     return {r["patch_no"]: r["id"] for r in back}
+    
