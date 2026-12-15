@@ -6,6 +6,7 @@ import numpy as np
 
 import geo
 import messages
+from s2 import log_items, refl_stack
 from common import log, notify, notify_photo, parse_ts, sb, update_area
 
 # ---------- Detection settings (tune these) ----------
@@ -66,7 +67,7 @@ def search_items(catalog, bbox, start, end, max_scenes):
     return items[:max_scenes], newest
 
 
-def build_composite(items, bbox, crs, res):
+def build_composite(items, bbox, crs, res, label="composite"):
     """Median indices and colours over cloud-free pixels of the given scenes."""
     from odc.stac import configure_rio, load
 
@@ -76,22 +77,20 @@ def build_composite(items, bbox, crs, res):
 
     # SCL classes removed: 0 no data, 1 saturated, 3 cloud shadow, 8/9 cloud, 10 cirrus
     clear = ~ds.scl.isin([0, 1, 3, 8, 9, 10])
-    valid = clear & (ds.red > 0) & (ds.nir > 0) & (ds.swir22 > 0)
-
-    def refl(band):
-        # Scenes after Jan 2022 carry a -1000 offset: reflectance = (DN - 1000) / 10000
-        return ((band.astype("float32") - 1000.0) / 10000.0).clip(min=0).where(valid)
-
-    red, green, blue = refl(ds.red), refl(ds.green), refl(ds.blue)
-    nir, swir = refl(ds.nir), refl(ds.swir22)
+    log_items(items, label)
+    r = refl_stack(ds, clear, label, ["red", "green", "blue", "nir", "swir22"])
+    red, green, blue, nir, swir = r["red"], r["green"], r["blue"], r["nir"], r["swir22"]
 
     def med(a):
         return a.median("time", skipna=True).values
 
     ndvi = ((nir - red) / (nir + red)).where((nir + red) > 0)
     nbr = ((nir - swir) / (nir + swir)).where((nir + swir) > 0)
-    return {"ndvi": med(ndvi), "nbr": med(nbr), "red": med(red), "green": med(green),
-            "blue": med(blue), "swir": med(swir), "x": ds.x.values, "y": ds.y.values}
+    out = {"ndvi": med(ndvi), "nbr": med(nbr), "red": med(red), "green": med(green),
+           "blue": med(blue), "swir": med(swir), "x": ds.x.values, "y": ds.y.values}
+    log.info("%s: %.0f%% of pixels have a usable view", label,
+             100.0 * float(np.isfinite(out["ndvi"]).mean()))
+    return out
 
 
 def polygon_mask(area, x, y, crs):
@@ -218,8 +217,8 @@ def check_area(area, manual=False):
             notify(area["user_id"], messages.notice(name, "No clear baseline imagery found."))
         return
 
-    base = build_composite(base_items, bbox, crs, res)
-    recent = build_composite(recent_items, bbox, crs, res)
+    base = build_composite(base_items, bbox, crs, res, "baseline")
+    recent = build_composite(recent_items, bbox, crs, res, "recent")
     inside = polygon_mask(area, recent["x"], recent["y"], crs)
     result = detect_loss(base, recent, res, inside)
 
@@ -307,4 +306,4 @@ def main():
 if __name__ == "__main__":
     main()
 
-
+               
