@@ -163,10 +163,12 @@ def list_reserves(response: Response, user_id=Depends(current_user)):
                 break
             offset += 1000
     except RuntimeError:
-        return []                      # table missing: the picker shows "nothing loaded yet"
+        raise HTTPException(500, "Could not read the protected area list. Check that the "
+                                 "protected_areas table exists and the server key is correct.")
     for r in out:
         r["available"] = (r["radius_km"] or 0) <= MAX_RADIUS_KM
-    response.headers["Cache-Control"] = "private, max-age=3600"
+    # only a real list is cached, so an empty answer is never stuck in the browser
+    response.headers["Cache-Control"] = "private, max-age=3600" if out else "no-store"
     return out
 
 
@@ -326,3 +328,4 @@ def telegram_connect(t: TokenIn, user_id=Depends(current_user)):
 def telegram_disconnect(user_id=Depends(current_user)):
     sb("DELETE", "telegram_connections", {"user_id": f"eq.{user_id}"})
     return {"connected": False}
+    
