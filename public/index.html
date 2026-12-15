@@ -41,6 +41,11 @@
   .dot{display:inline-block;width:14px;height:14px;border:2px solid #111;margin-right:6px;vertical-align:middle}
   .legend span{display:inline-block;margin:0 12px 6px 0;font-size:13px;font-weight:700}
   .prot{background:#ffd400;color:#111;font-weight:700;padding:1px 5px}
+  .reserve-list{max-height:300px;overflow:auto;border:3px solid #111;margin:6px 0 10px;background:#fff}
+  .reserve{padding:10px 12px;border-bottom:2px solid #111;cursor:pointer}
+  .reserve:last-child{border-bottom:0}
+  .reserve.sel{background:#ffd400}
+  .reserve.off{opacity:.5;cursor:not-allowed}
   .hc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
   .hc-kicker{font-size:14px;color:#55584f}
   .hc-title{font-size:26px;font-weight:700;line-height:1.15;color:#1b2a1f}
@@ -105,8 +110,19 @@
     <div class="modes">
       <label><input type="radio" name="mode" value="circle" checked onchange="setMode()">Pin and radius</label>
       <label><input type="radio" name="mode" value="polygon" onchange="setMode()">Draw boundary</label>
+      <label><input type="radio" name="mode" value="reserve" onchange="setMode()">Protected area</label>
     </div>
     <div id="modeHelp" class="small">Tap the map to drop a pin. Maximum 3 areas.</div>
+    <div id="reserveControls" class="hidden">
+      <input id="reserveSearch" placeholder="Search by name or state" oninput="renderReserves()" autocomplete="off">
+      <select id="reserveType" onchange="renderReserves()">
+        <option value="">All types</option><option value="national park">National parks</option>
+        <option value="forest reserve">Forest reserves</option><option value="game reserve">Game reserves</option>
+        <option value="other">Other</option>
+      </select>
+      <div id="reserveList" class="reserve-list"></div>
+      <div id="reserveInfo" class="small"></div>
+    </div>
     <div id="map"></div>
     <input id="areaName" placeholder="Name (e.g. Omo Forest edge)">
     <div id="circleControls">
@@ -256,21 +272,73 @@ function initMap() {
   drawGroup = L.layerGroup().addTo(map);
   map.on('click', e => {
     if (mode === 'polygon') { if (drawPts.length < 200) drawPts.push([e.latlng.lat, e.latlng.lng]); drawPoly(); }
-    else { picked = { lat: e.latlng.lat, lng: e.latlng.lng }; drawPick(); }
+    else if (mode === 'circle') { picked = { lat: e.latlng.lat, lng: e.latlng.lng }; drawPick(); }
   });
 }
 function setMode() {
   mode = document.querySelector('input[name=mode]:checked').value;
   $('circleControls').classList.toggle('hidden', mode !== 'circle');
   $('polyControls').classList.toggle('hidden', mode !== 'polygon');
+  $('reserveControls').classList.toggle('hidden', mode !== 'reserve');
   $('modeHelp').textContent = mode === 'polygon'
     ? 'Tap the map to add corners around the area, at least 3. The shape must not cross itself.'
+    : mode === 'reserve'
+    ? 'Search for a forest reserve or protected area and tap it. Maximum 3 areas.'
     : 'Tap the map to drop a pin. Maximum 3 areas.';
-  picked = null; drawPts = []; drawGroup.clearLayers();
+  picked = null; drawPts = []; reservePick = null; drawGroup.clearLayers();
+  $('reserveInfo').textContent = '';
+  if (mode === 'reserve') loadReserves();
   if (marker) { map.removeLayer(marker); marker = null; }
   if (rect) { map.removeLayer(rect); rect = null; }
   polyInfo();
 }
+// ---------- Protected areas picked by name ----------
+let reserves = null, reservePick = null;
+async function loadReserves() {
+  if (reserves) { renderReserves(); return; }
+  $('reserveList').textContent = 'Loading...';
+  try { reserves = await api('/api/reserves'); renderReserves(); }
+  catch (e) { $('reserveList').textContent = e.message; }
+}
+function renderReserves() {
+  const list = $('reserveList');
+  if (!reserves) return;
+  if (!reserves.length) { list.innerHTML = '<div class="reserve off">No protected areas loaded yet.</div>'; return; }
+  const q = $('reserveSearch').value.trim().toLowerCase(), t = $('reserveType').value;
+  const main = ['national park', 'forest reserve', 'game reserve'];
+  const rows = reserves.filter(r => {
+    const dz = (r.designation || '').toLowerCase();
+    if (t === 'other' ? main.some(k => dz.includes(k)) : (t && !dz.includes(t))) return false;
+    return !q || (r.name + ' ' + (r.state || '')).toLowerCase().includes(q);
+  });
+  list.innerHTML = '';
+  if (!rows.length) { list.innerHTML = '<div class="reserve off">Nothing matches. Try a shorter name.</div>'; return; }
+  rows.slice(0, 60).forEach(r => {
+    const d = document.createElement('div');
+    d.className = 'reserve' + (r.available ? '' : ' off') + (reservePick && reservePick.id === r.id ? ' sel' : '');
+    d.innerHTML = `<b>${esc(r.name)}</b><br><span class="small">${esc([r.designation, r.state, r.area_km2 ? Math.round(r.area_km2).toLocaleString('en') + ' km²' : ''].filter(Boolean).join(' · '))}`
+      + (r.available ? '' : '<br>Too large to watch as one area (over 100 km across). Draw a section instead.') + '</span>';
+    if (r.available) d.onclick = () => pickReserve(r.id);
+    list.appendChild(d);
+  });
+  if (rows.length > 60) {
+    const more = document.createElement('div'); more.className = 'reserve off';
+    more.textContent = `${rows.length - 60} more. Keep typing to narrow the list.`; list.appendChild(more);
+  }
+}
+async function pickReserve(id) {
+  try {
+    const r = await api('/api/reserves/' + encodeURIComponent(id));
+    reservePick = r;
+    $('areaName').value = r.name.slice(0, 60);
+    drawGroup.clearLayers();
+    const poly = L.polygon(r.polygon.map(p => [p[1], p[0]]), { color: '#00843d', weight: 3, fillOpacity: 0.15 }).addTo(drawGroup);
+    map.fitBounds(poly.getBounds());
+    $('reserveInfo').textContent = `Selected: ${r.name}. Tap Save area to watch it.`;
+    renderReserves();
+  } catch (e) { say('areaMsg', e.message, false); }
+}
+
 function drawPick() {
   if (!picked) return;
   const r = parseFloat($('radius').value);
@@ -313,6 +381,9 @@ async function saveArea() {
   if (mode === 'polygon') {
     if (drawPts.length < 3) return say('areaMsg', 'Add at least 3 corners on the map first', false);
     body = { name, polygon: drawPts.map(p => [p[1], p[0]]) };
+  } else if (mode === 'reserve') {
+    if (!reservePick) return say('areaMsg', 'Pick a protected area from the list first', false);
+    body = { name, reserve_id: reservePick.id };
   } else {
     if (!picked) return say('areaMsg', 'Tap the map to choose a location first', false);
     body = { name, lat: picked.lat, lng: picked.lng, radius_km: parseFloat($('radius').value) };
@@ -320,7 +391,9 @@ async function saveArea() {
   try {
     await api('/api/areas', { method: 'POST', body: JSON.stringify(body) });
     say('areaMsg', 'Area saved. Use "Check now" to test it.', true);
-    $('areaName').value = ''; if (mode === 'polygon') clearPoly(); loadAreas();
+    $('areaName').value = ''; if (mode === 'polygon') clearPoly();
+    if (mode === 'reserve') { reservePick = null; drawGroup.clearLayers(); $('reserveInfo').textContent = ''; renderReserves(); }
+    loadAreas();
   } catch (e) { say('areaMsg', e.message, false); }
 }
 
@@ -334,7 +407,7 @@ async function loadAreas() {
     areas.forEach(a => {
       if (a.status === 'Checking...') busy = true;
       const d = document.createElement('div'); d.className = 'area';
-      d.innerHTML = `<b>${esc(a.name)}</b> (${a.polygon ? 'drawn boundary' : a.radius_km + ' km'})<br>
+      d.innerHTML = `<b>${esc(a.name)}</b> (${a.polygon ? 'boundary' : a.radius_km + ' km'})<br>
         <span class="small">Status: ${esc(a.status || '')}<br>
         Last checked: ${a.last_checked ? new Date(a.last_checked).toLocaleString() : 'never'}</span><br>`;
       const chk = document.createElement('button'); chk.textContent = 'Check now';
