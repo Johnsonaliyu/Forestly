@@ -1,11 +1,12 @@
 import math
 import os
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 import insights
@@ -72,6 +73,7 @@ class AreaIn(BaseModel):
     lng: Optional[float] = Field(default=None, ge=NIGERIA[0], le=NIGERIA[2])
     radius_km: Optional[float] = Field(default=None, ge=0.5, le=MAX_RADIUS_KM)
     polygon: Optional[List[List[float]]] = None      # [[lng, lat], ...] drawn by the user
+    reserve_id: Optional[str] = Field(default=None, max_length=40)   # a protected area picked by name
 
 
 class TokenIn(BaseModel):
@@ -131,6 +133,48 @@ def config():
     return {"url": SUPABASE_URL, "anon": SUPABASE_ANON_KEY}
 
 
+# ---------------- protected areas people can pick by name ----------------
+RESERVE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
+
+
+def get_reserve(reserve_id):
+    if not RESERVE_ID.match(reserve_id or ""):
+        raise HTTPException(400, "Bad protected area id")
+    try:
+        rows = sb("GET", "protected_areas", {"id": f"eq.{reserve_id}", "select": "*"})
+    except RuntimeError:
+        raise HTTPException(500, "The protected area list is not set up yet")
+    if not rows:
+        raise HTTPException(404, "Protected area not found")
+    return rows[0]
+
+
+@app.get("/api/reserves")
+def list_reserves(response: Response, user_id=Depends(current_user)):
+    """Light list (no boundaries) so the dashboard can search it instantly."""
+    out, offset = [], 0
+    try:
+        while True:
+            page = sb("GET", "protected_areas", {
+                "select": "id,name,designation,iucn,state,area_km2,lat,lng,radius_km",
+                "order": "name.asc", "limit": "1000", "offset": str(offset)}) or []
+            out += page
+            if len(page) < 1000:
+                break
+            offset += 1000
+    except RuntimeError:
+        return []                      # table missing: the picker shows "nothing loaded yet"
+    for r in out:
+        r["available"] = (r["radius_km"] or 0) <= MAX_RADIUS_KM
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return out
+
+
+@app.get("/api/reserves/{reserve_id}")
+def reserve_detail(reserve_id: str, user_id=Depends(current_user)):
+    return get_reserve(reserve_id)
+
+
 @app.get("/api/areas")
 def list_areas(user_id=Depends(current_user)):
     return sb("GET", "watch_areas", {
@@ -143,7 +187,15 @@ def add_area(a: AreaIn, user_id=Depends(current_user)):
     existing = sb("GET", "watch_areas", {"user_id": f"eq.{user_id}", "select": "id"}) or []
     if len(existing) >= MAX_AREAS_PER_USER:
         raise HTTPException(400, f"Limit is {MAX_AREAS_PER_USER} areas per user")
-    if a.polygon:
+    if a.reserve_id:
+        r = get_reserve(a.reserve_id)
+        if (r["radius_km"] or 0) > MAX_RADIUS_KM:
+            raise HTTPException(400, f"{r['name']} is too large to watch as one area (about "
+                                     f"{2 * r['radius_km']:.0f} km across, the limit is {2 * MAX_RADIUS_KM} km). "
+                                     "Draw a section of it instead.")
+        geo_fields = {"polygon": r["polygon"], "lat": r["lat"], "lng": r["lng"],
+                      "radius_km": r["radius_km"]}
+    elif a.polygon:
         geo_fields = polygon_to_area(a.polygon)
     elif a.lat is not None and a.lng is not None and a.radius_km is not None:
         geo_fields = {"lat": a.lat, "lng": a.lng, "radius_km": a.radius_km}
@@ -274,4 +326,3 @@ def telegram_connect(t: TokenIn, user_id=Depends(current_user)):
 def telegram_disconnect(user_id=Depends(current_user)):
     sb("DELETE", "telegram_connections", {"user_id": f"eq.{user_id}"})
     return {"connected": False}
-    
