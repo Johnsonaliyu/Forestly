@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forestly — Detect. Alert. Protect.</title>
+<meta name="description" content="Forestly watches Nigeria's forests from space and sends you a Telegram alert, with before and after pictures, when trees disappear.">
+<meta name="theme-color" content="#0b3d1e">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+:root{
+  --deep:#0b3d1e; --forest:#0f5a2a; --leaf:#2fb21f; --mint:#eaf5e4; --paper:#f7fbf5;
+  --ink:#0f2417; --muted:#4b6554; --line:#d3e4cd; --fire:#ff7a1a;
+  --display:"Bricolage Grotesque","Arial Black",system-ui,sans-serif;
+  --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+h1,h2,h3{font-family:var(--display);line-height:1.05;margin:0;letter-spacing:-.025em}
+
+/* nav */
+nav{position:sticky;top:0;z-index:20;background:rgba(247,251,245,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;justify-content:space-between;height:68px}
+nav img{height:38px;display:block}
+nav .links{display:flex;align-items:center;gap:28px;font-weight:500;font-size:15px}
+nav .links a{text-decoration:none;color:var(--muted)}
+nav .links a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:999px;background:var(--forest);color:#fff!important;font-weight:600;font-size:16px;text-decoration:none;border:2px solid var(--forest);transition:background .2s,transform .2s}
+.btn:hover{background:var(--deep);transform:translateY(-1px)}
+.btn.ghost{background:transparent;color:var(--forest)!important}
+.btn.ghost:hover{background:var(--mint)}
+nav .btn{padding:9px 18px;font-size:15px}
+
+/* hero */
+.hero{position:relative;overflow:hidden;padding:56px 0 24px}
+.hero .wrap{display:grid;grid-template-columns:1.05fr 1fr;gap:24px;align-items:center}
+.hero h1{font-size:clamp(40px,5.6vw,76px);font-weight:800;color:var(--deep)}
+.hero h1 em{font-style:normal;color:var(--leaf)}
+.hero p.lead{font-size:20px;color:var(--muted);max-width:30em;margin:22px 0 30px}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.tagline{margin-top:34px;display:flex;gap:18px;flex-wrap:wrap;font-family:var(--display);font-weight:800;font-size:20px;color:var(--forest)}
+.tagline span:nth-child(2){color:var(--leaf)}
+.globe-box{position:relative;aspect-ratio:1;width:100%;max-width:620px;justify-self:end;cursor:grab;touch-action:pan-y}
+.globe-box:active{cursor:grabbing}
+.globe-box canvas{width:100%;height:100%;display:block}
+.chip{position:absolute;background:#fff;border:1px solid var(--line);border-radius:14px;padding:9px 13px;font-size:13.5px;font-weight:500;box-shadow:0 8px 24px rgba(11,61,30,.12);display:flex;gap:9px;align-items:center;pointer-events:none}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--fire);box-shadow:0 0 0 4px rgba(255,122,26,.22);animation:pulse 1.8s infinite}
+.chip.a{left:0;top:16%}
+.chip.b{right:0;bottom:14%}
+.chip.b i{background:var(--leaf);box-shadow:0 0 0 4px rgba(47,178,31,.22)}
+@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(255,122,26,0)}}
+
+/* sections */
+section{padding:96px 0}
+.head{max-width:680px;margin-bottom:52px}
+.head h2{font-size:clamp(32px,4vw,52px);color:var(--deep)}
+.head p{color:var(--muted);margin:16px 0 0;font-size:19px}
+
+/* how it works */
+.flow{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border:1px solid var(--line);border-radius:28px;background:#fff;overflow:hidden}
+.flow div{padding:34px 30px;border-right:1px solid var(--line)}
+.flow div:last-child{border:0}
+.flow h3{font-size:34px;color:var(--forest);margin-bottom:12px}
+.flow div:nth-child(2) h3{color:var(--leaf)}
+.flow p{margin:0;color:var(--muted)}
+
+/* features */
+.features{background:var(--mint)}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:18px}
+.card{background:#fff;border:1px solid var(--line);border-radius:24px;padding:28px;grid-column:span 2;transition:transform .25s,box-shadow .25s}
+.card:hover{transform:translateY(-3px);box-shadow:0 14px 34px rgba(11,61,30,.1)}
+.card.wide{grid-column:span 3}
+.card svg{width:40px;height:40px;stroke:var(--forest);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;margin-bottom:18px}
+.card h3{font-size:24px;margin-bottom:10px;color:var(--deep)}
+.card p{margin:0;color:var(--muted);font-size:16px}
+.card.hot{background:var(--deep);border-color:var(--deep)}
+.card.hot h3{color:#fff}.card.hot p{color:#b9d8c2}.card.hot svg{stroke:var(--leaf)}
+
+/* telegram */
+.tg{background:var(--deep);color:#fff;overflow:hidden}
+.tg .wrap{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center}
+.tg h2{font-size:clamp(32px,4vw,52px)}
+.tg p{color:#b9d8c2;font-size:19px;margin:18px 0 0}
+.tg ul{list-style:none;padding:0;margin:26px 0 32px;display:grid;gap:12px;color:#e3f2e7}
+.tg li{padding-left:30px;position:relative}
+.tg li:before{content:"";position:absolute;left:0;top:.5em;width:14px;height:14px;border-radius:50% 0 50% 0;background:var(--leaf)}
+.tg .btn{background:var(--leaf);border-color:var(--leaf);color:var(--deep)!important}
+.phone{max-width:400px;margin:0 auto;width:100%;background:#0e1621;border-radius:34px;padding:14px;border:1px solid #29405a;box-shadow:0 30px 80px rgba(0,0,0,.4)}
+.phone .bar{display:flex;align-items:center;gap:12px;padding:10px 12px 14px;border-bottom:1px solid #1d2b3c}
+.phone .av{width:38px;height:38px;border-radius:50%;background:var(--leaf);display:grid;place-items:center;font-weight:800;color:var(--deep);font-family:var(--display)}
+.phone .bar b{display:block;font-size:15px;line-height:1.2}.phone .bar small{color:#6c7f94;font-size:12.5px}
+.chat{padding:16px 6px 6px;min-height:430px;display:flex;flex-direction:column;gap:10px}
+.bubble{background:#182533;border-radius:6px 18px 18px 18px;padding:12px 14px;font-size:14px;line-height:1.5;color:#e8eef5;opacity:0;transform:translateY(10px);transition:opacity .45s,transform .45s}
+.bubble.in{opacity:1;transform:none}
+.bubble p{margin:0 0 9px;color:inherit;font-size:inherit}
+.bubble p:last-child{margin:0}
+.bubble a{color:#6ab3f3;text-decoration:none}
+.bubble .note{font-style:italic;color:#c9d4e0;font-size:12.5px}
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:3px;border-radius:12px;overflow:hidden;position:relative}
+.ba div{height:116px;position:relative}
+.ba .b{background:radial-gradient(circle at 30% 40%,#2c3a2a 0 26%,transparent 27%),radial-gradient(circle at 70% 65%,#2c3a2a 0 22%,transparent 23%),#8a9a82}
+.ba .a{background:#c9946b;background-image:linear-gradient(90deg,transparent 48%,rgba(255,255,255,.18) 49% 51%,transparent 52%),linear-gradient(transparent 60%,rgba(60,120,50,.6) 61%)}
+.ba span{position:absolute;left:6px;top:6px;font-size:9.5px;font-weight:700;background:rgba(0,0,0,.65);padding:1px 5px;letter-spacing:.04em}
+.ba:after{content:"";position:absolute;inset:0;border:2px solid #ff4d4d;margin:14px 22px 14px 24px;border-radius:3px;clip-path:polygon(0 0,100% 0,100% 100%,0 100%);opacity:.9}
+.typing{align-self:flex-start;background:#182533;border-radius:18px;padding:12px 16px;display:none;gap:5px}
+.typing.on{display:flex}
+.typing i{width:7px;height:7px;border-radius:50%;background:#6c7f94;animation:dot 1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes dot{40%{transform:translateY(-4px);background:#9fb4cc}}
+
+/* honest note + final */
+.note-sec{padding:70px 0}
+.honest{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:start;background:#fff;border:1px solid var(--line);border-left:6px solid var(--leaf);border-radius:20px;padding:28px 32px;max-width:860px}
+.honest svg{width:34px;height:34px;stroke:var(--forest);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.honest h3{font-size:22px;color:var(--deep);margin-bottom:6px}
+.honest p{margin:0;color:var(--muted)}
+.final{text-align:center;padding:110px 0}
+.final img{height:64px;margin-bottom:28px}
+.final h2{font-size:clamp(34px,5vw,64px);color:var(--deep);max-width:14em;margin:0 auto 18px}
+.final p{color:var(--muted);max-width:32em;margin:0 auto 32px;font-size:19px}
+.final .cta{justify-content:center}
+footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-size:14.5px}
+footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+
+@media (max-width:900px){
+  .hero .wrap,.tg .wrap{grid-template-columns:1fr}
+  .globe-box{justify-self:center;order:-1;max-width:420px}
+  .flow{grid-template-columns:1fr}.flow div{border-right:0;border-bottom:1px solid var(--line)}
+  .grid{grid-template-columns:1fr 1fr}.card,.card.wide{grid-column:span 1}
+  nav .links a:not(.btn){display:none}
+  section{padding:68px 0}
+}
+@media (max-width:560px){.grid{grid-template-columns:1fr}.chip{display:none}.honest{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.bubble{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a href="/" aria-label="Forestly home"><img src="/logo.png" alt="Forestly — Detect. Alert. Protect."></a>
+    <div class="links">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#telegram">Telegram alerts</a>
+      <a class="btn" href="/app.html">Open Forestly</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <h1>Satellites watch the trees. <em>You get the message.</em></h1>
+      <p class="lead">Forestly compares fresh Sentinel-2 satellite images of the forests you choose in Nigeria, and sends a Telegram alert with before and after pictures the moment trees go missing.</p>
+      <div class="cta">
+        <a class="btn" href="/app.html">Start watching a forest</a>
+        <a class="btn ghost" href="#telegram">See an alert</a>
+      </div>
+      <div class="tagline"><span>Detect.</span><span>Alert.</span><span>Protect.</span></div>
+    </div>
+    <div class="globe-box" id="globeBox">
+      <canvas id="globe" aria-label="A spinning globe with Nigeria highlighted and a satellite in orbit" role="img"></canvas>
+      <div class="chip a"><i></i>Fire detected near Kainji</div>
+      <div class="chip b"><i></i>Forest loss checked daily</div>
+    </div>
+  </div>
+</header>
+
+<section id="how">
+  <div class="wrap">
+    <div class="head">
+      <h2>From orbit to your phone in three moves</h2>
+      <p>You draw the area once. Forestly does the watching.</p>
+    </div>
+    <div class="flow">
+      <div><h3>Detect</h3><p>Every day, Forestly looks at the latest Sentinel-2 passes over your area and compares them with an earlier baseline to find patches where forest has been cleared.</p></div>
+      <div><h3>Alert</h3><p>If the same loss shows up on several passes, you get a Telegram message with the hectares lost, a map link and a before and after picture.</p></div>
+      <div><h3>Protect</h3><p>Each alert says whether the loss is inside a protected area and who to tell, so a sighting can turn into action by the people who manage the land.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="features" id="features">
+  <div class="wrap">
+    <div class="head">
+      <h2>Everything a forest guardian needs, nothing they don't</h2>
+      <p>Built for rangers, community groups and conservationists who need an early warning, not a research project.</p>
+    </div>
+    <div class="grid">
+      <div class="card wide hot">
+        <svg viewBox="0 0 24 24"><path d="M21 4 3 11l6 2.5L11.5 20z"/><path d="m9 13.5 5-4"/></svg>
+        <h3>Telegram notifications</h3>
+        <p>Connect your own Telegram bot in a minute. Loss and fire alerts arrive on the phone you already carry, with no new app to install.</p>
+      </div>
+      <div class="card wide">
+        <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M7 15l2.5-3 2 2.5M15 14l2-2.5 2 3"/></svg>
+        <h3>Before and after pictures</h3>
+        <p>Every alert includes a satellite image from before and after, with the detected loss outlined in red, so you can judge it at a glance.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.2 7.6 8 9 4.8-1.4 8-4.5 8-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>
+        <h3>Protected area check</h3>
+        <p>Forestly tells you when loss falls inside a forest reserve or national park, with its IUCN category and the authority to contact.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5M11 8v3.5l2 1.5"/></svg>
+        <h3>Likely cause, with an AI second look</h3>
+        <p>Farming, roads, fire or something else? Forestly reads the surroundings and an optional vision model gives a second opinion in plain words.</p>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.5 1 2 1.8 2C10.5 8 11 5.5 12 3z"/></svg>
+        <h3>Fire alerts every three hours</h3>
+        <p>NASA satellite fire detections near your forest are checked around the clock, so you hear about a burn while it is still small.</p>
+      </div>
+      <div class="card wide">
+        <svg viewBox="0 0 24 24"><path d="M12 3 8 9h2.5L7 14h3l-2 4h8l-2-4h3l-3.5-5H16z"/><path d="M12 18v3"/></svg>
+        <h3>Forest history</h3>
+        <p>Look back through the years to see how an area has changed, with a short note on what it means in plain language.</p>
+      </div>
+      <div class="card wide">
+        <svg viewBox="0 0 24 24"><path d="M4 5.5 9 4l6 2 5-1.5v14L15 20l-6-2-5 1.5z"/><path d="M9 4v14M15 6v14"/></svg>
+        <h3>Draw your own watch area</h3>
+        <p>Drop a pin and set a radius, or outline the exact shape of a reserve. Pick from known protected areas, or trace your own land.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="tg" id="telegram">
+  <div class="wrap">
+    <div>
+      <h2>The alert lands where you already are</h2>
+      <p>No dashboards to check, no emails to dig for. When Forestly finds something, it writes to you like a colleague would.</p>
+      <ul>
+        <li>How many hectares were lost, and in how many patches</li>
+        <li>A one-tap link to the exact spot on the map</li>
+        <li>Whether it is inside a protected area</li>
+        <li>The likely cause, with how confident Forestly is</li>
+      </ul>
+      <a class="btn" href="/app.html">Connect Telegram</a>
+    </div>
+    <div class="phone" aria-label="Example Forestly alert in Telegram">
+      <div class="bar"><div class="av">F</div><div><b>Forestly bot</b><small>bot</small></div></div>
+      <div class="chat" id="chat">
+        <div class="typing" id="typing"><i></i><i></i><i></i></div>
+        <div class="bubble" id="m1">
+          <p>🌳 <b>Forest loss alert</b><br><b>Okomu</b><br>Seen on 3 recent satellite passes</p>
+          <p>📉 <b>520.6 ha</b> of possible forest loss<br>📍 <a href="#telegram">Open on map</a></p>
+          <p>🛡 <b>Inside a protected area:</b> Okomu (Forest Reserve, IUCN II). Consider telling the managing authority.</p>
+          <p>🔎 <b>Most likely:</b> Farming · medium confidence</p>
+          <p class="note">⚠️ Automatic estimate from satellite data. Please verify on the ground.</p>
+        </div>
+        <div class="bubble" id="m2">
+          <div class="ba"><div class="b"><span>BEFORE</span></div><div class="a"><span>AFTER</span></div></div>
+          <p style="margin-top:9px" class="note">Before (left) and after (right). The red outline is the detected loss.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="note-sec">
+  <div class="wrap">
+    <div class="honest">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>
+      <div>
+        <h3>An early warning, not a verdict</h3>
+        <p>Forestly reads satellite pixels about 60 metres wide, so every alert is an automatic estimate. Treat it as a reason to go and look, and please verify on the ground before acting.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="final">
+  <div class="wrap">
+    <img src="/logo.png" alt="Forestly">
+    <h2>Be the first to know when the forest is in trouble</h2>
+    <p>Create a free account, mark the forest you care about, and let the satellites do the watching.</p>
+    <div class="cta">
+      <a class="btn" href="/app.html">Open Forestly</a>
+      <a class="btn ghost" href="#features">Review the features</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>© <span id="yr"></span> Forestly. Detect. Alert. Protect.</span>
+    <span>Satellite data: Copernicus Sentinel-2 · Fires: NASA FIRMS</span>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/d3-geo@3.1.0/dist/d3-geo.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script>
+document.getElementById('yr').textContent = new Date().getFullYear();
+
+/* ---------- Spinning globe ---------- */
+(function(){
+  const box = document.getElementById('globeBox'), cv = document.getElementById('globe');
+  if(!window.d3) return;
+  const ctx = cv.getContext('2d');
+  const NIGERIA = [8.7, 9.1];
+  const FIRES = [[5.9,7.1],[9.6,10.4],[4.4,9.8],[7.2,6.6],[11.2,8.9]];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W, R, land = null, lon = -NIGERIA[0] - 140, lat = -12, drag = null, t0 = performance.now();
+  const proj = d3.geoOrthographic().clipAngle(90).precision(.4);
+  const path = d3.geoPath(proj, ctx);
+  const grat = d3.geoGraticule10();
+
+  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-110m.json').then(r=>r.json())
+    .then(w=>{ land = topojson.feature(w, w.objects.land); }).catch(()=>{});
+
+  function size(){
+    const d = Math.min(devicePixelRatio||1, 2), s = box.clientWidth;
+    cv.width = cv.height = s*d; W = s*d; R = W*.335;
+    proj.translate([W/2, W/2]).scale(R);
+  }
+  size(); addEventListener('resize', size);
+
+  /* orbit: tilted ellipse around the globe. front half drawn over, back half under */
+  const TILT = -0.42, A = () => R*1.42, B = () => R*0.5;
+  function orbitPt(th){
+    const x = A()*Math.cos(th), y = B()*Math.sin(th);
+    return [W/2 + x*Math.cos(TILT) - y*Math.sin(TILT), W/2 + x*Math.sin(TILT) + y*Math.cos(TILT), Math.sin(th) > 0];
+  }
+  function orbit(front){
+    ctx.beginPath(); let open=false;
+    for(let i=0;i<=120;i++){
+      const th = i/120*Math.PI*2, p = orbitPt(th);
+      if(p[2]===front){ open ? ctx.lineTo(p[0],p[1]) : ctx.moveTo(p[0],p[1]); open=true } else open=false;
+    }
+    ctx.strokeStyle = front ? 'rgba(47,178,31,.75)' : 'rgba(47,178,31,.3)';
+    ctx.setLineDash([R*.03, R*.04]); ctx.lineWidth = W*.003; ctx.stroke(); ctx.setLineDash([]);
+  }
+  function satellite(th, scan){
+    const p = orbitPt(th), s = R*.075;
+    ctx.save(); ctx.translate(p[0],p[1]); ctx.rotate(TILT + Math.cos(th)*-.2);
+    ctx.fillStyle = '#0f5a2a';
+    ctx.fillRect(-s*.5,-s*.38,s,s*.76);
+    ctx.fillStyle = '#2fb21f';
+    ctx.fillRect(-s*2.1,-s*.32,s*1.45,s*.64); ctx.fillRect(s*.65,-s*.32,s*1.45,s*.64);
+    ctx.strokeStyle = '#0b3d1e'; ctx.lineWidth = W*.002;
+    for(let k=1;k<3;k++){ const x=-s*2.1+k*s*.48; ctx.beginPath(); ctx.moveTo(x,-s*.32); ctx.lineTo(x,s*.32); ctx.moveTo(s*.65+k*s*.48,-s*.32); ctx.lineTo(s*.65+k*s*.48,s*.32); ctx.stroke(); }
+    ctx.restore();
+    if(p[2]){ /* scan beam toward Nigeria when it faces us */
+      const c = proj(NIGERIA), vis = d3.geoDistance(NIGERIA, proj.invert([W/2,W/2])) < 1.35;
+      if(c && vis){
+        const g = ctx.createLinearGradient(p[0],p[1],c[0],c[1]);
+        g.addColorStop(0,'rgba(47,178,31,.0)'); g.addColorStop(1,'rgba(47,178,31,'+(.18+.12*Math.sin(scan*3))+')');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(p[0],p[1]);
+        ctx.lineTo(c[0]-R*.1,c[1]+R*.02); ctx.lineTo(c[0]+R*.1,c[1]-R*.02); ctx.fill();
+      }
+    }
+  }
+  function marker(ll, color, r, ph){
+    if(d3.geoDistance(ll, proj.invert([W/2,W/2])) > 1.5) return;
+    const p = proj(ll); if(!p) return;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p[0],p[1],r,0,7); ctx.fill();
+    ctx.strokeStyle = color; ctx.globalAlpha = 1-ph; ctx.lineWidth = W*.003;
+    ctx.beginPath(); ctx.arc(p[0],p[1],r+ph*r*4,0,7); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+
+  function frame(now){
+    const t = (now - t0)/1000;
+    if(!drag && !reduce) lon += .16;
+    proj.rotate([lon, lat]);
+    ctx.clearRect(0,0,W,W);
+
+    const th = t*.7, behind = Math.sin(th) <= 0;
+    orbit(false); if(behind) satellite(th, t);            // satellite while behind the globe
+
+    /* glow + sphere */
+    const glow = ctx.createRadialGradient(W/2,W/2,R*.95,W/2,W/2,R*1.2);
+    glow.addColorStop(0,'rgba(47,178,31,.28)'); glow.addColorStop(1,'rgba(47,178,31,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(W/2,W/2,R*1.2,0,7); ctx.fill();
+    const sph = ctx.createRadialGradient(W/2-R*.35,W/2-R*.4,R*.1,W/2,W/2,R);
+    sph.addColorStop(0,'#14703a'); sph.addColorStop(1,'#07301a');
+    ctx.beginPath(); path({type:'Sphere'}); ctx.fillStyle = sph; ctx.fill();
+
+    ctx.beginPath(); path(grat); ctx.strokeStyle = 'rgba(160,230,160,.12)'; ctx.lineWidth = W*.0018; ctx.stroke();
+    if(land){
+      ctx.beginPath(); path(land); ctx.fillStyle = '#35b92a'; ctx.globalAlpha = .92; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(8,50,22,.55)'; ctx.lineWidth = W*.0016; ctx.stroke();
+    }
+    /* night-side shade for depth */
+    const sh = ctx.createRadialGradient(W/2-R*.4,W/2-R*.45,R*.2,W/2,W/2,R*1.05);
+    sh.addColorStop(0,'rgba(0,0,0,0)'); sh.addColorStop(1,'rgba(0,20,8,.5)');
+    ctx.beginPath(); path({type:'Sphere'}); ctx.fillStyle = sh; ctx.fill();
+
+    const ph = (t%2)/2;
+    marker(NIGERIA, '#ffffff', R*.022, ph);
+    FIRES.forEach((f,i)=> marker(f, '#ff7a1a', R*.013, ((t+i*.37)%1.6)/1.6));
+
+    ctx.beginPath(); path({type:'Sphere'}); ctx.strokeStyle='rgba(180,240,180,.35)'; ctx.lineWidth=W*.003; ctx.stroke();
+
+    orbit(true); if(!behind) satellite(th, t);            // satellite while in front
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  /* drag to spin */
+  cv.addEventListener('pointerdown', e=>{ drag = {x:e.clientX,y:e.clientY}; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e=>{
+    if(!drag) return;
+    lon += (e.clientX-drag.x)*.35; lat = Math.max(-50, Math.min(50, lat - (e.clientY-drag.y)*.25));
+    drag = {x:e.clientX,y:e.clientY};
+  });
+  ['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,()=>drag=null));
+})();
+
+/* ---------- Telegram alert: typing, then the message arrives ---------- */
+(function(){
+  const typing = document.getElementById('typing'), m1 = document.getElementById('m1'), m2 = document.getElementById('m2');
+  let played = false;
+  function play(){
+    if(played) return; played = true;
+    typing.classList.add('on');
+    setTimeout(()=>{ typing.classList.remove('on'); m1.classList.add('in'); }, 1300);
+    setTimeout(()=> m2.classList.add('in'), 2300);
+  }
+  if('IntersectionObserver' in window){
+    new IntersectionObserver((es,o)=>{ if(es[0].isIntersecting){ play(); o.disconnect(); } },{threshold:.4}).observe(document.getElementById('chat'));
+  } else play();
+})();
+</script>
+</body>
+</html>
