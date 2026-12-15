@@ -41,6 +41,11 @@
   .dot{display:inline-block;width:14px;height:14px;border:2px solid #111;margin-right:6px;vertical-align:middle}
   .legend span{display:inline-block;margin:0 12px 6px 0;font-size:13px;font-weight:700}
   .prot{background:#ffd400;color:#111;font-weight:700;padding:1px 5px}
+  .ap-img{display:block;width:100%;height:auto;border:1px solid #d6d3c7;background:#eee}
+  .ap-badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border:2px solid #111;margin-right:6px}
+  .ap-badge.alert{background:#c8102e;color:#fff;border-color:#c8102e}
+  .ap-badge.check{background:#ffd400}
+  .ap-list{margin:6px 0 10px;padding-left:18px}
   .reserve-list{max-height:300px;overflow:auto;border:3px solid #111;margin:6px 0 10px;background:#fff}
   .reserve{padding:10px 12px;border-bottom:2px solid #111;cursor:pointer}
   .reserve:last-child{border-bottom:0}
@@ -194,8 +199,35 @@
     </div>
   </div>
 
+  <div id="alertPage" class="card hidden">
+    <div class="hc-top">
+      <div><div class="hc-kicker" id="apKicker"></div><div class="hc-title" id="apTitle"></div></div>
+      <button class="alt sm" onclick="closeAlertPage()">Close</button>
+    </div>
+    <div id="apMeta" class="small"></div>
+    <div id="apMsg" class="msg"></div>
+    <div id="apBody" class="hidden">
+      <div style="margin:12px 0 4px"><img id="apImg" class="ap-img" alt="Before and after satellite pictures"></div>
+      <div class="small" id="apCaption"></div>
+      <div class="hc-tiles">
+        <div class="hc-tile"><span>Possible loss</span><b id="apLoss"></b></div>
+        <div class="hc-tile"><span>Most likely</span><b id="apCause" style="font-size:17px"></b></div>
+        <div class="hc-tile"><span>Confidence</span><b id="apConf" style="font-size:17px"></b></div>
+      </div>
+      <div id="apProt" class="small prot hidden"></div>
+      <div id="apDetails" class="hc-note hidden">
+        <h3>Details</h3>
+        <ul class="ap-list" id="apBreakdown"></ul>
+        <p id="apWhy"></p>
+        <p id="apAi"></p>
+        <small id="apNote"></small>
+      </div>
+      <a id="apMap" target="_blank" rel="noopener"><button class="alt">Open on map</button></a>
+    </div>
+  </div>
+
   <div class="card">
-    <h2>Alert history</h2>
+    <h2>Alerts</h2>
     <div id="alerts" class="small">Loading...</div>
   </div>
 
@@ -436,15 +468,77 @@ async function loadAreas() {
 
 async function loadAlerts() {
   try {
-    const rows = await api('/api/alerts');
-    $('alerts').innerHTML = rows.length ? rows.map(r =>
-      `<div class="area"><b>${esc(r.area_name)}</b>: about ${Number(r.loss_ha).toFixed(1)} ha<br>
-       <span class="small">${new Date(r.detected_at).toLocaleString()} ${r.sent ? '(sent to Telegram)' : '(not delivered)'}</span>
-       ${r.cause ? '<br><span class="small">Likely cause: ' + esc(r.cause) + '</span>' : ''}
-       ${r.protected_area ? '<br><span class="small prot">Protected area: ' + esc(r.protected_area) + '</span>' : ''}</div>`).join('')
-      : 'No alerts yet.';
+    const [pages, old] = await Promise.all([api('/api/alert-pages'), api('/api/alerts')]);
+    // an older alert row is hidden when a saved page already covers it (same area, within 10 minutes)
+    const covered = o => pages.some(p => p.area_id === o.area_id && p.kind === 'alert'
+      && Math.abs(new Date(p.detected_at) - new Date(o.detected_at)) < 600000);
+    const rows = [];
+    pages.forEach(p => rows.push({ t: new Date(p.detected_at), page: p }));
+    old.filter(o => !covered(o)).forEach(o => rows.push({ t: new Date(o.detected_at), old: o }));
+    rows.sort((x, y) => y.t - x.t);
+    const box = $('alerts'); box.innerHTML = '';
+    if (!rows.length) { box.textContent = 'No alerts yet.'; return; }
+    rows.forEach(r => {
+      const d = document.createElement('div'); d.className = 'area';
+      const x = r.page || r.old;
+      const badge = r.page ? `<span class="ap-badge ${r.page.kind}">${r.page.kind === 'alert' ? 'Alert' : 'Manual check'}</span>` : '';
+      d.innerHTML = `${badge}<b>${esc(x.area_name)}</b>: about ${Number(x.loss_ha).toFixed(1)} ha<br>
+        <span class="small">${r.t.toLocaleString()} ${x.sent ? '(sent to Telegram)' : '(not delivered)'}</span>`
+        + ((r.page ? r.page.top : r.old.cause) ? '<br><span class="small">Likely cause: ' + esc(r.page ? r.page.top : r.old.cause) + '</span>' : '')
+        + (!r.page && r.old.protected_area ? '<br><span class="small prot">Protected area: ' + esc(r.old.protected_area) + '</span>' : '');
+      if (r.page) {
+        const b = document.createElement('button'); b.className = 'sm'; b.style.marginTop = '8px';
+        b.textContent = r.page.has_image ? 'View picture and details' : 'View details';
+        b.onclick = () => openAlertPage(r.page.id);
+        d.appendChild(document.createElement('br')); d.appendChild(b);
+      }
+      box.appendChild(d);
+    });
   } catch (e) { $('alerts').textContent = e.message; }
 }
+
+// ---------- Saved alert page: picture and details ----------
+async function openAlertPage(id) {
+  $('alertPage').classList.remove('hidden');
+  $('apBody').classList.add('hidden'); $('apMsg').textContent = '';
+  $('apKicker').textContent = 'Saved alert'; $('apTitle').textContent = 'Loading...'; $('apMeta').textContent = '';
+  $('alertPage').scrollIntoView({ behavior: 'smooth' });
+  try {
+    const p = await api('/api/alert-pages/' + encodeURIComponent(id));
+    const rep = p.report || {};
+    $('apKicker').textContent = p.kind === 'alert' ? 'Confirmed alert' : 'Manual check';
+    $('apTitle').textContent = p.area.name;
+    $('apMeta').textContent = new Date(p.detected_at).toLocaleString()
+      + (p.passes ? ` · seen on ${p.passes} satellite passes` : ' · not yet confirmed on a second pass')
+      + (p.sent ? ' · sent to Telegram' : ' · not delivered to Telegram');
+    const img = $('apImg');
+    img.classList.toggle('hidden', !p.image_url);
+    if (p.image_url) img.src = p.image_url;
+    $('apCaption').textContent = p.image_url
+      ? 'Before (left) and after (right). The red outline is the detected loss.'
+      : 'No picture was saved for this one.';
+    $('apLoss').textContent = Number(p.loss_ha).toFixed(1) + ' ha';
+    $('apCause').textContent = rep.top_label || 'Unclear';
+    $('apConf').textContent = rep.top_conf || '\u2013';
+    const prot = rep.protected, pe = $('apProt');
+    pe.classList.toggle('hidden', !prot);
+    if (prot) pe.textContent = prot.inside_n
+      ? `Inside a protected area: ${(prot.names || []).join('; ')} (${Number(prot.inside_ha).toFixed(1)} ha in ${prot.inside_n} patches)`
+      : 'Near a protected area: ' + prot.near;
+    const bd = $('apBreakdown'); bd.innerHTML = '';
+    (rep.breakdown || []).forEach(x => {
+      const li = document.createElement('li');
+      li.textContent = `${x.label}: ${Number(x.ha).toFixed(1)} ha in ${x.n} ${x.n === 1 ? 'patch' : 'patches'}`; bd.appendChild(li);
+    });
+    $('apWhy').textContent = (rep.why && rep.why.length) ? 'Why: ' + rep.why.join('; ') : '';
+    $('apAi').textContent = rep.ai ? 'AI second look: ' + rep.ai.replace(/\s*\[[A-Za-z]+\]\s*$/, '') : '';
+    $('apNote').textContent = `Automatic estimate from satellite data (${p.res_m || '?'} m pixels). Please verify on the ground.`;
+    $('apDetails').classList.toggle('hidden', !(rep.top_label || (rep.breakdown || []).length));
+    $('apMap').href = `https://www.google.com/maps?q=${p.area.lat},${p.area.lng}`;
+    $('apBody').classList.remove('hidden');
+  } catch (e) { say('apMsg', e.message, false); $('apTitle').textContent = ''; }
+}
+function closeAlertPage() { $('alertPage').classList.add('hidden'); $('apImg').removeAttribute('src'); }
 
 // ---------- Loss map: detected patches drawn on the map ----------
 async function openLoss(a) {
@@ -693,4 +787,3 @@ boot();
 </script>
 </body>
 </html>
- 
