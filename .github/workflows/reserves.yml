@@ -1,0 +1,23 @@
+name: Import protected areas
+
+on:
+  workflow_dispatch:
+
+jobs:
+  reserves:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-fires.txt
+      - run: pip install -r requirements-fires.txt
+      - run: python reserves.py
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          ENC_SECRET: ${{ secrets.ENC_SECRET }}
+          
