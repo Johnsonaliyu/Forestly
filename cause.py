@@ -485,22 +485,23 @@ def _gamma_rgb(red, green, blue):
     return a
 
 
-def _load_rgb(items, chip_bbox, crs):
+def _load_rgb(items, chip_bbox, crs, label):
     """Median true-colour picture at 10 m over the clear pixels of the given scenes."""
     from odc.stac import load
 
-    ds = load(items[:CHIP_SCENES], bands=["red", "green", "blue", "scl"], bbox=chip_bbox,
-              resolution=CHIP_RES, crs=crs, groupby="solar_day")
-    clear = ~ds.scl.isin([0, 1, 3, 8, 9, 10]) & (ds.red > 0)
+    from s2 import log_items, refl_stack
 
-    def refl(band):
-        return ((band.astype("float32") - 1000.0) / 10000.0).clip(min=0).where(clear)
+    items = items[:CHIP_SCENES]
+    ds = load(items, bands=["red", "green", "blue", "scl"], bbox=chip_bbox,
+              resolution=CHIP_RES, crs=crs, groupby="solar_day")
+    clear = ~ds.scl.isin([0, 1, 3, 8, 9, 10])
+    log_items(items, label)
+    r = refl_stack(ds, clear, label, ["red", "green", "blue"])
 
     def med(a):
         return a.median("time", skipna=True).values
 
-    return (_gamma_rgb(med(refl(ds.red)), med(refl(ds.green)), med(refl(ds.blue))),
-            ds.x.values, ds.y.values)
+    return _gamma_rgb(med(r["red"]), med(r["green"]), med(r["blue"])), ds.x.values, ds.y.values
 
 
 def _mask_on_grid(mask, grid, xs, ys):
@@ -549,8 +550,8 @@ def sharp_chip_png(patch, mask, grid, base_items, recent_items, crs, res):
     extent_m = max(patch.get("_h", 10), patch.get("_w", 10)) * res
     half_m = min(1500.0, max(500.0, extent_m * 1.5 + 150.0))
     chip_bbox = geo.circle_bbox(patch["lat"], patch["lng"], half_m / 1000.0)
-    left, _, _ = _load_rgb(base_items, chip_bbox, crs)
-    right, xs, ys = _load_rgb(recent_items, chip_bbox, crs)
+    left, _, _ = _load_rgb(base_items, chip_bbox, crs, "picture before")
+    right, xs, ys = _load_rgb(recent_items, chip_bbox, crs, "picture after")
     if left.shape != right.shape:                      # different footprints: do not guess
         raise ValueError("before and after pictures differ in size")
     return render_chip(left, right, _mask_on_grid(mask, grid, xs, ys))
@@ -706,4 +707,4 @@ def save_patches(area_id, scene_date, patches, vision):
               {"on_conflict": "area_id,scene_date,patch_no", "select": "id,patch_no"}, rows,
               prefer="resolution=merge-duplicates,return=representation") or []
     return {r["patch_no"]: r["id"] for r in back}
-    
+                    
