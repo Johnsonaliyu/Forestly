@@ -7,7 +7,9 @@ import numpy as np
 import geo
 import messages
 from s2 import log_items, refl_stack
-from common import log, notify, notify_photo, parse_ts, sb, update_area
+import json
+
+from common import log, notify, notify_photo, parse_ts, sb, storage_upload, update_area
 
 # ---------- Detection settings (tune these) ----------
 STAC_URL = "https://earth-search.aws.element84.com/v1"
@@ -181,6 +183,25 @@ def send_alert(area, text, cause):
     return sent
 
 
+def save_alert_page(area, kind, loss_ha, report, cause, scene_date, res, passes, sent):
+    """Keeps the before/after picture and the details so the dashboard can show them later.
+    Never raises: a failure here must not stop the alert itself."""
+    try:
+        page_id = str(uuid.uuid4())
+        image = cause.get("image") if cause else None
+        path = None
+        if image:
+            path = f"{area['id']}/{page_id}.png"
+            storage_upload(path, image)
+        sb("POST", "alert_pages", body={
+            "id": page_id, "area_id": area["id"], "kind": kind, "loss_ha": float(loss_ha),
+            "scene_date": scene_date.isoformat(), "res_m": res, "passes": passes, "sent": bool(sent),
+            "report": json.loads(json.dumps(report, default=float)) if report else None,
+            "image_path": path})
+    except Exception as ex:
+        log.warning("Could not save the alert page (%s). Run migration.sql in Supabase?", type(ex).__name__)
+
+
 def check_area(area, manual=False):
     from pystac_client import Client
 
@@ -244,7 +265,9 @@ def check_area(area, manual=False):
             text = messages.loss_alert(name, loss_ha, maps_link(area), res, report, manual=True)
         else:
             text = messages.all_clear(name, loss_ha)
-        send_alert(area, text, cause)
+        sent = send_alert(area, text, cause)
+        if loss_ha >= MIN_HA:
+            save_alert_page(area, "check", loss_ha, report, cause, newest, res, None, sent)
         return
 
     pending = int(area.get("pending_count") or 0)
@@ -261,6 +284,7 @@ def check_area(area, manual=False):
                 text = messages.loss_alert(name, loss_ha, maps_link(area), res, report,
                                            passes=CONFIRM_SCENES)
                 sent = send_alert(area, text, cause)
+                save_alert_page(area, "alert", loss_ha, report, cause, newest, res, CONFIRM_SCENES, sent)
                 row = {"area_id": aid, "loss_ha": loss_ha, "sent": sent,
                        "cause": cause["top"] if cause else "Unclear"}
                 if cause and cause.get("protected"):
@@ -305,4 +329,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
