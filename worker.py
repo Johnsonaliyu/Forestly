@@ -150,13 +150,14 @@ def maps_link(area):
     return f"https://www.google.com/maps?q={area['lat']},{area['lng']}"
 
 
-def run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newest):
+def run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newest,
+                       base_items=None, recent_items=None):
     """Never lets a failure here block the normal loss alert."""
     try:
         from cause import analyze_patches
 
         info = analyze_patches(area, result["mask"], result["pixel_ha"], base, recent,
-                               catalog, bbox, crs, res)
+                               catalog, bbox, crs, res, base_items, recent_items)
     except Exception:
         log.exception("Cause analysis failed (alerts still work)")
         return None
@@ -233,7 +234,8 @@ def check_area(area, manual=False):
     loss_ha = result["ha"]
     cause = None
     if loss_ha >= MIN_HA and result["mask"] is not None:
-        cause = run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newest)
+        cause = run_cause_analysis(area, result, base, recent, catalog, bbox, crs, res, newest,
+                                   base_items, recent_items)
     report = cause["report"] if cause else None
 
     if manual:
@@ -304,4 +306,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
