@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from common import log, sb, update_area
-from geo import circle_bbox
+from geo import area_bbox, area_ring
 from insights import build_summary, facts_from_rows
 
 HANSEN_VERSIONS = [v.strip() for v in
@@ -73,8 +73,28 @@ def read_hansen(version, layer, bbox):
     return out, col0, row_top
 
 
+def ring_mask(ring, lng_c, lat_c):
+    """True for pixel centres inside the ring (even-odd rule), worked out one image row at a time."""
+    xs = np.array([p[0] for p in ring], dtype="float64")
+    ys = np.array([p[1] for p in ring], dtype="float64")
+    x1, y1, x2, y2 = xs, ys, np.roll(xs, -1), np.roll(ys, -1)
+    keep = y1 != y2
+    x1, y1, x2, y2 = x1[keep], y1[keep], x2[keep], y2[keep]
+    out = np.zeros((len(lat_c), len(lng_c)), dtype=bool)
+    for r, y in enumerate(lat_c):
+        if y < ys.min() or y > ys.max():
+            continue
+        cross = (y1 > y) != (y2 > y)
+        if not cross.any():
+            continue
+        xi = np.sort(x1[cross] + (y - y1[cross]) * (x2[cross] - x1[cross]) / (y2[cross] - y1[cross]))
+        for a, b in zip(xi[0::2], xi[1::2]):
+            out[r, np.searchsorted(lng_c, a):np.searchsorted(lng_c, b)] = True
+    return out
+
+
 def hansen_history(area):
-    bbox = circle_bbox(area["lat"], area["lng"], area["radius_km"])
+    bbox = area_bbox(area)
     version, tc, loss, col0, row_top = None, None, None, 0, 0
     for v in HANSEN_VERSIONS:
         try:
@@ -93,12 +113,16 @@ def hansen_history(area):
     west, south, east, north = bbox
     inside = ((lat_c[:, None] >= south) & (lat_c[:, None] <= north)
               & (lng_c[None, :] >= west) & (lng_c[None, :] <= east))
+    ring = area_ring(area)
+    if ring:                              # a boundary or protected area: only count land inside it
+        inside &= ring_mask(ring, lng_c, lat_c)
     # pixel area in hectares (width shrinks with latitude)
     px_ha = (110574.0 / UNITS) * (111320.0 * np.cos(np.radians(lat_c)) / UNITS) / 10000.0
     area_ha = np.broadcast_to(px_ha[:, None], tc.shape)
 
     forest0 = inside & (tc >= TREE_THRESHOLD)
     total_ha = float(area_ha[inside].sum())
+    log.info("Counting %.0f ha inside the %s", total_ha, "boundary" if ring else "square around the pin")
     last_year = int(version.split("-")[1])
 
     rows = []
@@ -154,4 +178,3 @@ if __name__ == "__main__":
                         history_updated=datetime.now(timezone.utc).isoformat())
         except Exception:
             pass
-  
