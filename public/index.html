@@ -257,7 +257,7 @@ async function signIn() {
   const { error } = await db.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
   if (error) say('authMsg', error.message, false);
 }
-async function signOut() { await db.auth.signOut(); }
+async function signOut() { reserves = null; await db.auth.signOut(); }
 
 // ---------- Map for picking a place ----------
 function boxBounds(lat, lng, r) {
@@ -295,9 +295,9 @@ function setMode() {
 // ---------- Protected areas picked by name ----------
 let reserves = null, reservePick = null;
 async function loadReserves() {
-  if (reserves) { renderReserves(); return; }
+  if (reserves && reserves.length) { renderReserves(); return; }
   $('reserveList').textContent = 'Loading...';
-  try { reserves = await api('/api/reserves'); renderReserves(); }
+  try { reserves = await api('/api/reserves?v=2'); renderReserves(); }
   catch (e) { $('reserveList').textContent = e.message; }
 }
 function renderReserves() {
