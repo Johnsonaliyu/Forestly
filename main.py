@@ -10,7 +10,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 import insights
-from common import SUPABASE_URL, fernet, log, parse_ts, sb, tg, update_area
+from common import (SUPABASE_URL, fernet, log, parse_ts, sb, storage_delete, storage_sign, tg,
+                    update_area)
 
 SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
 GH_REPO = os.getenv("GH_REPO", "")          # e.g. Johnsonaliyu/Forestly
@@ -210,6 +211,11 @@ def add_area(a: AreaIn, user_id=Depends(current_user)):
 @app.delete("/api/areas/{area_id}")
 def delete_area(area_id: str, user_id=Depends(current_user)):
     get_area(area_id, user_id)
+    try:                                 # the saved pictures go too (their rows follow the area)
+        pages = sb("GET", "alert_pages", {"area_id": f"eq.{area_id}", "select": "image_path"}) or []
+        storage_delete([p["image_path"] for p in pages if p.get("image_path")])
+    except Exception:
+        log.warning("Could not clear stored pictures for area %s", area_id)
     sb("DELETE", "watch_areas", {"id": f"eq.{area_id}", "user_id": f"eq.{user_id}"})
     return {"ok": True}
 
@@ -291,6 +297,46 @@ def list_alerts(user_id=Depends(current_user)):
     return rows
 
 
+# ---------------- saved alert pages (picture + details) ----------------
+@app.get("/api/alert-pages")
+def list_alert_pages(user_id=Depends(current_user)):
+    areas = sb("GET", "watch_areas", {"user_id": f"eq.{user_id}", "select": "id,name"}) or []
+    if not areas:
+        return []
+    names = {a["id"]: a["name"] for a in areas}
+    try:
+        rows = sb("GET", "alert_pages", {
+            "area_id": f"in.({','.join(names)})", "order": "detected_at.desc", "limit": "30",
+            "select": "id,area_id,kind,detected_at,loss_ha,sent,report,image_path"}) or []
+    except RuntimeError:
+        return []                        # table not created yet
+    out = []
+    for r in rows:
+        rep = r.pop("report", None) or {}
+        r["area_name"] = names.get(r["area_id"], "")
+        r["top"] = rep.get("top_label")
+        r["has_image"] = bool(r.pop("image_path", None))
+        out.append(r)
+    return out
+
+
+@app.get("/api/alert-pages/{page_id}")
+def alert_page(page_id: str, user_id=Depends(current_user)):
+    try:
+        uuid.UUID(page_id)
+    except ValueError:
+        raise HTTPException(400, "Bad alert id")
+    rows = sb("GET", "alert_pages", {"id": f"eq.{page_id}", "select": "*"})
+    if not rows:
+        raise HTTPException(404, "Alert not found")
+    page = rows[0]
+    area = get_area(page["area_id"], user_id)          # also checks that it is the user's own
+    page["image_url"] = storage_sign(page["image_path"]) if page.get("image_path") else None
+    page.pop("image_path", None)
+    page["area"] = {"id": area["id"], "name": area["name"], "lat": area["lat"], "lng": area["lng"]}
+    return page
+
+
 # ---------------- Telegram ----------------
 @app.get("/api/telegram")
 def telegram_status(user_id=Depends(current_user)):
@@ -328,4 +374,4 @@ def telegram_connect(t: TokenIn, user_id=Depends(current_user)):
 def telegram_disconnect(user_id=Depends(current_user)):
     sb("DELETE", "telegram_connections", {"user_id": f"eq.{user_id}"})
     return {"connected": False}
-    
+
