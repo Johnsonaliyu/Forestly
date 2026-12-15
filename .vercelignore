@@ -9,3 +9,4 @@ requirements-fires.txt
 .github
 messages.py
 requirements-history.txt
+s2.py
