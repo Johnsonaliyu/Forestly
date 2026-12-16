@@ -116,7 +116,7 @@ section{padding:96px 0}
 
 /* honest note + final */
 .note-sec{padding:70px 0}
-.honest{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:start;background:#fff;border:1px solid var(--line);border-left:6px solid var(--leaf);border-radius:20px;padding:28px 32px;max-width:860px}
+.honest{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:start;background:#fff;border:1px solid var(--line);border-radius:20px;padding:28px 32px;max-width:860px}
 .honest svg{width:34px;height:34px;stroke:var(--forest);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .honest h3{font-size:22px;color:var(--deep);margin-bottom:6px}
 .honest p{margin:0;color:var(--muted)}
@@ -138,18 +138,47 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
 }
 @media (max-width:560px){.grid{grid-template-columns:1fr}.chip{display:none}.honest{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.bubble{opacity:1;transform:none}}
+
+/* header: bigger logo + hamburger */
+nav .wrap{height:84px;position:relative}
+nav img{height:60px}
+nav .wrap>a{font:800 26px var(--display);text-decoration:none;color:var(--deep)}
+nav .links{display:none}
+.burger{width:48px;height:48px;border-radius:14px;border:1.5px solid var(--line);background:#fff;display:grid;place-content:center;gap:5px;cursor:pointer;padding:0}
+.burger span{display:block;width:22px;height:2.5px;border-radius:2px;background:var(--deep);transition:transform .25s,opacity .2s}
+.burger[aria-expanded=true] span:nth-child(1){transform:translateY(7.5px) rotate(45deg)}
+.burger[aria-expanded=true] span:nth-child(2){opacity:0}
+.burger[aria-expanded=true] span:nth-child(3){transform:translateY(-7.5px) rotate(-45deg)}
+.menu{position:absolute;right:24px;top:78px;min-width:210px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:8px;box-shadow:0 18px 44px rgba(11,61,30,.18)}
+.menu[hidden]{display:none}
+.menu a{display:block;padding:13px 16px;border-radius:12px;text-decoration:none;font-weight:600;font-size:17px;color:var(--deep)}
+.menu a:hover{background:var(--mint)}
+@media (max-width:560px){nav img{height:54px}.menu{right:16px}}
+/* FAQ */
+.faq{background:var(--mint)}
+.faq .list{max-width:820px;display:grid;gap:12px}
+.faq details{background:#fff;border:1px solid var(--line);border-radius:18px;padding:0 22px}
+.faq summary{cursor:pointer;list-style:none;padding:20px 28px 20px 0;font-family:var(--display);font-weight:800;font-size:19px;letter-spacing:-.01em;color:var(--deep);position:relative}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);font-size:28px;font-weight:500;color:var(--leaf);transition:transform .25s}
+.faq details[open] summary::after{transform:translateY(-50%) rotate(45deg)}
+.faq .a{padding:0 0 22px;color:var(--muted);font-size:16.5px}
+.faq .a p{margin:0 0 10px}.faq .a ol,.faq .a ul{margin:6px 0 10px;padding-left:22px}.faq .a li{margin:5px 0}
+.faq .a code{background:var(--mint);padding:1px 7px;border-radius:6px;color:var(--deep);font-size:.95em}
+html{scroll-padding-top:90px}
+.ba-img{width:100%;display:block;border-radius:12px}
 </style>
 </head>
 <body>
 
-<nav>
+<nav id="top">
   <div class="wrap">
-    <a href="./" aria-label="Forestly home"><img src="logo.png" alt="Forestly — Detect. Alert. Protect."></a>
-    <div class="links">
-      <a href="#how">How it works</a>
-      <a href="#features">Features</a>
-      <a href="#telegram">Telegram alerts</a>
-      <a class="btn" href="app.html">Open Forestly</a>
+    <a href="./" aria-label="Forestly home"><img src="logo.png" alt="Forestly — Detect. Alert. Protect." onerror="this.replaceWith('Forestly')"></a>
+    <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
+    <div class="menu" id="menu" hidden>
+      <a href="./">Home</a>
+      <a href="app.html">Sign in</a>
+      <a href="#faq">FAQ</a>
     </div>
   </div>
 </nav>
@@ -258,7 +287,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
           <p class="note">⚠️ Automatic estimate from satellite data. Please verify on the ground.</p>
         </div>
         <div class="bubble" id="m2">
-          <div class="ba"><div class="b"><span>BEFORE</span></div><div class="a"><span>AFTER</span></div></div>
+          <img class="ba-img" src="before-after.png" alt="Real satellite images of Okomu Forest Reserve before and after forest loss, with the detected loss outlined in red" loading="lazy">
           <p style="margin-top:9px" class="note">Before (left) and after (right). The red outline is the detected loss.</p>
         </div>
       </div>
@@ -286,6 +315,31 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
     <div class="cta">
       <a class="btn" href="app.html">Open Forestly</a>
       <a class="btn ghost" href="#features">Review the features</a>
+    </div>
+  </div>
+</section>
+
+<section class="faq" id="faq">
+  <div class="wrap">
+    <div class="head"><h2>Questions, answered</h2><p>Everything you need to know before you start watching a forest.</p></div>
+    <div class="list">
+      <details><summary>What is Forestly and how does it work?</summary><div class="a"><p>Forestly watches the forests you choose in Nigeria using free Sentinel-2 satellite images. It compares recent pictures with an earlier baseline, and if trees have disappeared it sends you a Telegram message with the area lost, a map link and before and after pictures.</p></div></details>
+      <details><summary>How do I set up my Telegram bot?</summary><div class="a">
+        <p>You make your own private bot, which takes about two minutes:</p>
+        <ol>
+          <li>Open Telegram and search for <b>@BotFather</b> (the official one has a blue tick).</li>
+          <li>Send <code>/newbot</code>, then type a name for your bot and a username that ends in <code>bot</code>, for example <code>myforest_alerts_bot</code>.</li>
+          <li>BotFather replies with a long <b>token</b>. Copy it.</li>
+          <li>Open your new bot in Telegram and press <b>Start</b>, or send it any message. This lets it message you.</li>
+          <li>Sign in to Forestly, go to <b>1. Connect Telegram</b>, paste the token and press <b>Connect</b>.</li>
+        </ol>
+        <p>You'll get a test message in Telegram straight away. Keep the token private, because anyone who has it can control your bot.</p>
+      </div></details>
+      <details><summary>How many areas can I watch, and how do I mark them?</summary><div class="a"><p>You can watch up to 3 areas. For each one, choose <b>Pin and radius</b> (tap the map and pick a radius up to 50 km), <b>Draw boundary</b> to trace the exact shape, or <b>Protected area</b> to search for a forest reserve or park and tap it. Areas over 5 km use coarser satellite pixels, so small clearings can be missed.</p></div></details>
+      <details><summary>How often does Forestly check, and when do I get an alert?</summary><div class="a"><p>Forest loss is checked once a day, and fire detections from NASA are checked every three hours. To avoid false alarms, a loss alert is sent when the change shows up on several recent satellite passes. You can also tap <b>Check now</b> on an area, which gives a result marked as not yet confirmed on a second pass.</p></div></details>
+      <details><summary>How accurate are the alerts?</summary><div class="a"><p>Forestly reads satellite pixels about 60 metres wide, so every alert is an automatic estimate. Clouds, haze and seasonal change can sometimes look like loss. Treat an alert as a reason to go and look, and please verify on the ground before acting on it.</p></div></details>
+      <details><summary>What do "protected area" and "most likely cause" mean in an alert?</summary><div class="a"><p>If the loss is inside a forest reserve or park, the alert names it, gives its IUCN category and suggests telling the managing authority, such as the forestry department or park service. The likely cause (for example farming, roads or fire) is Forestly's best guess from the surroundings, shown with a confidence level, and some alerts include an AI second opinion. When the evidence is thin it simply says "unclear".</p></div></details>
+      <details><summary>Is my bot token safe, and can I remove it?</summary><div class="a"><p>The token is used only to send your alerts. You can delete it at any time by pressing <b>Disconnect and delete token</b> in your dashboard. If you ever think it has leaked, send <code>/revoke</code> to @BotFather to get a new one.</p></div></details>
     </div>
   </div>
 </section>
@@ -432,5 +486,15 @@ document.getElementById('yr').textContent = new Date().getFullYear();
   } else play();
 })();
 </script>
+<script>
+(function(){const b=document.getElementById('burger'),m=document.getElementById('menu');
+ const set=o=>{m.hidden=!o;b.setAttribute('aria-expanded',o);b.setAttribute('aria-label',o?'Close menu':'Open menu')};
+ b.addEventListener('click',e=>{e.stopPropagation();set(m.hidden)});
+ m.addEventListener('click',()=>set(false));
+ document.addEventListener('click',e=>{if(!m.hidden&&!m.contains(e.target))set(false)});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')set(false)});})();
+</script>
 </body>
-</html>
+  </html>
+                                                                                                                                                                                                                                                                                                                                          
+    
