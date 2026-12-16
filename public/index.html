@@ -125,8 +125,13 @@ section{padding:96px 0}
 .final h2{font-size:clamp(34px,5vw,64px);color:var(--deep);max-width:14em;margin:0 auto 18px}
 .final p{color:var(--muted);max-width:32em;margin:0 auto 32px;font-size:19px}
 .final .cta{justify-content:center}
-footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-size:14.5px}
-footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+footer{border-top:1px solid var(--line);padding:44px 0 36px;color:var(--muted);font-size:15px;text-align:center;background:var(--mint)}
+footer .wrap{display:flex;flex-direction:column;align-items:center;gap:8px}
+footer .credit{font-family:var(--display);font-weight:800;font-size:clamp(15px,4.1vw,26px);letter-spacing:-.01em;color:var(--deep);background:#fff;border:1px solid var(--line);border-radius:999px;padding:12px 20px;margin-top:16px;white-space:nowrap;box-shadow:0 8px 22px rgba(11,61,30,.1)}
+footer .credit b{color:var(--forest)}
+footer .heart{display:inline-block;color:#e0245e;animation:beat 1.6s ease-in-out infinite}
+@keyframes beat{0%,100%{transform:scale(1)}14%{transform:scale(1.25)}28%{transform:scale(1)}42%{transform:scale(1.2)}70%{transform:scale(1)}}
+footer .small{font-size:14.5px}
 
 @media (max-width:900px){
   .hero .wrap,.tg .wrap{grid-template-columns:1fr}
@@ -346,8 +351,10 @@ html{scroll-padding-top:90px}
 
 <footer>
   <div class="wrap">
-    <span>© <span id="yr"></span> Forestly. Detect. Alert. Protect.</span>
-    <span>Satellite data: Copernicus Sentinel-2 · Fires: NASA FIRMS</span>
+    <span class="small">© <span id="yr"></span> Forestly. Detect. Alert. Protect.</span>
+    <span class="small">Satellite data: Copernicus Sentinel-2</span>
+    <span class="small">Fires: NASA FIRMS</span>
+    <div class="credit">Built with <span class="heart" aria-label="love">❤️</span> by <b>Johnson</b> and <b>Godwin</b></div>
   </div>
 </footer>
 
@@ -365,17 +372,74 @@ document.getElementById('yr').textContent = new Date().getFullYear();
   const NIGERIA = [8.7, 9.1];
   const FIRES = [[5.9,7.1],[9.6,10.4],[4.4,9.8],[7.2,6.6],[11.2,8.9]];
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let W, R, land = null, lon = -NIGERIA[0] - 140, lat = -12, drag = null, t0 = performance.now();
-  const proj = d3.geoOrthographic().clipAngle(90).precision(.4);
+  let W, R, D = 1, land = null, lon = -NIGERIA[0] - 140, lat = -12, drag = null, t0 = performance.now();
+  const proj = d3.geoOrthographic().clipAngle(90).precision(1.6);
   const path = d3.geoPath(proj, ctx);
   const grat = d3.geoGraticule10();
 
+  /* coastlines: real Natural Earth data; a rough built-in outline is used only if the download fails */
+  function fallbackLand(){
+    const P=[[[-168,66],[-156,71],[-141,70],[-128,70],[-115,68],[-95,72],[-85,69],[-82,63],[-93,58],[-88,56],[-82,52],[-78,57],[-77,62],[-70,60],[-62,57],[-56,52],[-66,45],[-70,42],[-74,40],[-76,35],[-81,31],[-80,26],[-82,28],[-84,30],[-90,29],[-97,27],[-97,22],[-92,18],[-88,21],[-87,16],[-83,15],[-83,10],[-79,9],[-80,7],[-84,9],[-87,13],[-92,15],[-96,16],[-105,20],[-106,23],[-112,29],[-115,31],[-110,23],[-112,25],[-117,32],[-121,35],[-124,40],[-124,47],[-128,51],[-134,57],[-141,60],[-150,60],[-158,57],[-165,60],[-166,64]],
+    [[-55,60],[-43,60],[-35,66],[-22,70],[-19,78],[-25,82],[-40,83],[-60,82],[-70,78],[-58,75],[-53,70],[-52,64]],
+    [[-80,9],[-72,12],[-62,10],[-52,5],[-50,0],[-44,-2],[-35,-6],[-37,-12],[-41,-20],[-48,-26],[-53,-34],[-58,-38],[-63,-41],[-66,-47],[-69,-52],[-72,-54],[-74,-48],[-73,-38],[-71,-30],[-70,-20],[-76,-14],[-81,-5],[-80,-1],[-78,3],[-77,8]],
+    [[-17,21],[-16,28],[-9,32],[-6,36],[10,37],[11,33],[20,31],[32,31],[34,28],[38,20],[43,12],[51,12],[48,5],[41,-2],[39,-8],[41,-15],[35,-24],[33,-29],[27,-34],[19,-35],[17,-29],[12,-17],[13,-8],[9,-1],[9,4],[5,6],[-2,5],[-8,4],[-13,8],[-17,14]],
+    [[-9,37],[-9,43],[-1,46],[-4,48],[2,51],[8,54],[9,56],[10,54],[14,54],[20,55],[24,57],[28,60],[30,60],[33,66],[41,67],[45,68],[60,69],[70,73],[80,73],[100,77],[113,74],[130,71],[150,71],[170,70],[179,68],[179,65],[170,60],[163,58],[156,51],[155,59],[142,59],[137,54],[141,52],[140,48],[135,43],[130,42],[129,36],[126,35],[126,38],[122,40],[119,39],[122,37],[119,35],[122,31],[120,26],[115,22],[108,21],[106,18],[109,12],[105,9],[100,13],[100,8],[103,1],[98,8],[98,16],[94,17],[92,22],[88,22],[87,21],[80,15],[78,8],[73,16],[72,21],[67,24],[60,25],[57,27],[50,30],[48,29],[51,25],[56,26],[59,22],[52,16],[43,13],[39,21],[35,28],[34,31],[36,36],[30,36],[26,38],[26,40],[29,41],[36,42],[41,41],[40,44],[37,46],[33,45],[30,46],[28,44],[24,41],[22,37],[19,41],[14,45],[12,44],[16,41],[16,38],[12,42],[8,44],[3,43],[0,39],[-2,37],[-5,36]],
+    [[5,58],[5,62],[12,66],[18,70],[26,71],[30,70],[28,66],[25,65],[22,65],[17,62],[18,59],[16,56],[12,56],[11,59],[8,58]],
+    [[-5,50],[1,51],[2,53],[-1,56],[-2,58],[-5,58],[-6,56],[-3,54],[-5,52]],[[-10,52],[-6,52],[-6,55],[-10,54]],
+    [[130,31],[135,34],[140,36],[142,40],[141,45],[145,44],[141,41],[140,36],[136,35],[131,34]],
+    [[114,-22],[122,-18],[130,-12],[136,-12],[137,-16],[142,-11],[146,-19],[153,-26],[151,-34],[146,-39],[140,-38],[135,-34],[131,-31],[124,-33],[115,-34],[113,-26]],
+    [[44,-25],[50,-15],[49,-12],[44,-17]],[[172,-34],[178,-38],[175,-41],[172,-41]],[[172,-41],[174,-42],[170,-46],[167,-46]],
+    [[95,5],[106,-6],[104,-6],[95,2]],[[109,2],[117,7],[119,1],[116,-4],[110,-3]],[[131,-1],[141,-3],[150,-10],[141,-9],[138,-8]],
+    [[-179,-72],[-120,-74],[-60,-70],[0,-70],[60,-67],[120,-66],[179,-70],[179,-89],[-179,-89]]];
+    return {type:'MultiPolygon',coordinates:P.map(r=>{r=r.concat([r[0]]);if(d3.geoArea({type:'Polygon',coordinates:[r]})>2*Math.PI)r.reverse();return [r]})};
+  }
   fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-110m.json').then(r=>r.json())
-    .then(w=>{ land = topojson.feature(w, w.objects.land); }).catch(()=>{});
+    .then(w=>{ land = topojson.feature(w, w.objects.land); }).catch(()=>{ land = fallbackLand(); });
+
+  /* ---- low-poly planet mesh: a geodesic sphere with slightly jittered corners ---- */
+  const N = 10, MV = [], MT = [], ME = [];
+  (function(){
+    let seed = 7; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+    const t = (1+Math.sqrt(5))/2, V = [[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]];
+    const F = [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+    const nrm = v => { const l = Math.hypot(...v); return v.map(c=>c/l) }, map = new Map();
+    const idx = v => { const k = v.map(c=>Math.round(c*1e4)).join(','); if(!map.has(k)){ map.set(k, MV.length); MV.push(v) } return map.get(k) };
+    F.forEach(([a,b,c])=>{
+      const A=nrm(V[a]),B=nrm(V[b]),C=nrm(V[c]),g={};
+      for(let i=0;i<=N;i++)for(let j=0;j<=N-i;j++) g[i+','+j] = idx(nrm([0,1,2].map(k=>A[k]+(B[k]-A[k])*i/N+(C[k]-A[k])*j/N)));
+      for(let i=0;i<N;i++)for(let j=0;j<N-i;j++){
+        MT.push([g[i+','+j],g[(i+1)+','+j],g[i+','+(j+1)]]);
+        if(i+j<N-1) MT.push([g[(i+1)+','+j],g[i+','+(j+1)],g[(i+1)+','+(j+1)]]);
+      }
+    });
+    const jit = .26/N; for(let i=0;i<MV.length;i++){ MV[i] = nrm(MV[i].map(c=>c+(rnd()-.5)*jit*2)) }
+    const seen = new Set();
+    MT.forEach(tr=>{ for(let k=0;k<3;k++){ const a=tr[k],b=tr[(k+1)%3],key=Math.min(a,b)*100000+Math.max(a,b); if(!seen.has(key)){ seen.add(key); ME.push([a,b]) } } });
+  })();
+  const toLL = v => [Math.atan2(v[1],v[0])*180/Math.PI, Math.asin(v[2])*180/Math.PI];
+  const VLL = MV.map(toLL);
+  /* colour of the ground under each facet: ice, desert, rainforest, grassland, forest, mountains */
+  const inb = (lo,la,a,b,c,d) => lo>=a&&lo<=b&&la>=c&&la<=d;
+  function biome(lo,la){
+    const al = Math.abs(la);
+    if(al>67 || (la>60&&inb(lo,la,-60,-15,60,90))) return [236,244,250];
+    if(inb(lo,la,-17,35,14,32)||inb(lo,la,35,60,14,32)||inb(lo,la,120,145,-32,-20)||inb(lo,la,90,118,37,46)||inb(lo,la,12,25,-28,-18)||inb(lo,la,-118,-103,24,36)||inb(lo,la,-72,-68,-30,-18)||inb(lo,la,52,68,27,42)) return [222,190,108];
+    if(inb(lo,la,75,100,27,38)) return [160,146,106];
+    if(inb(lo,la,-125,-105,35,55)||inb(lo,la,-78,-66,-45,-5)) return [128,160,78];
+    if(inb(lo,la,-75,-48,-12,4)||inb(lo,la,10,30,-6,6)||inb(lo,la,95,150,-10,8)||inb(lo,la,-12,12,3,8)||inb(lo,la,-90,-76,6,16)||inb(lo,la,75,95,8,26)) return [58,150,60];
+    if(la>52) return [86,146,84];
+    return [166,206,58];
+  }
+  const TRI = MT.map(([a,b,c],i)=>{
+    const cx=(MV[a][0]+MV[b][0]+MV[c][0])/3, cy=(MV[a][1]+MV[b][1]+MV[c][1])/3, cz=(MV[a][2]+MV[b][2]+MV[c][2])/3;
+    const [lo,la]=toLL([cx,cy,cz]), col=biome(lo,la), fr=Math.sin(i*12.9898)*43758.5453, h=.9+.2*(fr-Math.floor(fr));
+    return {a,b,c,col,h,cl:[lo,la],land:undefined};
+  });
+  const LX=-.45, LY=-.52, LZ=.72, LL=Math.hypot(LX,LY,LZ);
 
   function size(){
-    const d = Math.min(devicePixelRatio||1, 2), s = box.clientWidth;
-    cv.width = cv.height = s*d; W = s*d; R = W*.335;
+    D = Math.min(devicePixelRatio||1, 1.5); const s = box.clientWidth;
+    cv.width = cv.height = s*D; W = s*D; R = W*.335;
     proj.translate([W/2, W/2]).scale(R);
   }
   size(); addEventListener('resize', size);
@@ -395,15 +459,53 @@ document.getElementById('yr').textContent = new Date().getFullYear();
     ctx.strokeStyle = front ? 'rgba(47,178,31,.75)' : 'rgba(47,178,31,.3)';
     ctx.setLineDash([R*.03, R*.04]); ctx.lineWidth = W*.003; ctx.stroke(); ctx.setLineDash([]);
   }
-  function satellite(th, scan){
-    const p = orbitPt(th), s = R*.075;
-    ctx.save(); ctx.translate(p[0],p[1]); ctx.rotate(TILT + Math.cos(th)*-.2);
-    ctx.fillStyle = '#0f5a2a';
-    ctx.fillRect(-s*.5,-s*.38,s,s*.76);
-    ctx.fillStyle = '#2fb21f';
-    ctx.fillRect(-s*2.1,-s*.32,s*1.45,s*.64); ctx.fillRect(s*.65,-s*.32,s*1.45,s*.64);
-    ctx.strokeStyle = '#0b3d1e'; ctx.lineWidth = W*.002;
-    for(let k=1;k<3;k++){ const x=-s*2.1+k*s*.48; ctx.beginPath(); ctx.moveTo(x,-s*.32); ctx.lineTo(x,s*.32); ctx.moveTo(s*.65+k*s*.48,-s*.32); ctx.lineTo(s*.65+k*s*.48,s*.32); ctx.stroke(); }
+
+  /* Earth-observation satellite drawn as a small 3D object: gold-foil box, tilted solar wings, aperture and dish */
+  function satellite(th, scan, dim){
+    const p = orbitPt(th), s = R*.115;
+    ctx.save(); ctx.translate(p[0],p[1]); ctx.rotate(TILT + Math.cos(th)*-.2); ctx.globalAlpha = dim ? .82 : 1; ctx.scale(s,s);
+    const lw = Math.max(.8*D,1)/s;
+    const poly = (pts,fill,stroke,w) => { ctx.beginPath(); pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.closePath();
+      if(fill){ ctx.fillStyle=fill; ctx.fill() } if(stroke){ ctx.strokeStyle=stroke; ctx.lineWidth=w||lw; ctx.stroke() } };
+    const lg = (x0,y0,x1,y1,st) => { const g=ctx.createLinearGradient(x0,y0,x1,y1); st.forEach(([o,c])=>g.addColorStop(o,c)); return g };
+    const rnd = i => { const v = Math.sin(i*91.17+3.3)*43758.5453; return v-Math.floor(v) };
+    /* solar wings: three hinged panels each side, sheared so the array reads as seen at an angle */
+    ctx.save(); ctx.transform(1,-.13,0,1,0,0);
+    ctx.strokeStyle='#8e98a5'; ctx.lineWidth=.07; ctx.beginPath(); ctx.moveTo(-1.3,.12); ctx.lineTo(1.3,.12); ctx.stroke();
+    for(const dir of [-1,1]) for(let k=0;k<3;k++){
+      const w=.7,h=1.1, x0 = dir>0 ? 1.22+k*.74 : -(1.22+k*.74)-w, y0=-.5;
+      poly([[x0,y0+.06],[x0+w,y0+.06],[x0+w,y0+h+.06],[x0,y0+h+.06]],'#141b27');
+      ctx.fillStyle = lg(x0,y0,x0+w,y0+h,[[0,'#4a80e6'],[.5,'#1b3f9e'],[1,'#0a1f5c']]); ctx.fillRect(x0,y0,w,h);
+      ctx.strokeStyle='rgba(200,222,255,.5)'; ctx.lineWidth=lw*.75; ctx.beginPath();
+      for(let c=1;c<4;c++){ ctx.moveTo(x0+w*c/4,y0); ctx.lineTo(x0+w*c/4,y0+h) }
+      for(let r=1;r<6;r++){ ctx.moveTo(x0,y0+h*r/6); ctx.lineTo(x0+w,y0+h*r/6) }
+      ctx.stroke();
+      ctx.fillStyle = lg(x0,y0,x0+w*1.2,y0+h*.7,[[0,'rgba(255,255,255,0)'],[.38,'rgba(255,255,255,.34)'],[.62,'rgba(255,255,255,0)']]); ctx.fillRect(x0,y0,w,h);
+      ctx.strokeStyle='#e6ebf1'; ctx.lineWidth=lw*1.6; ctx.strokeRect(x0,y0,w,h);
+    }
+    ctx.restore();
+    /* body: top, front and side faces, lit from the upper left */
+    const F=[[-.5,-.2],[.5,-.2],[.5,.5],[-.5,.5]], T=[[-.5,-.2],[.5,-.2],[.84,-.48],[-.16,-.48]], S=[[.5,-.2],[.84,-.48],[.84,.24],[.5,.5]];
+    poly(F, lg(-.5,-.2,.5,.5,[[0,'#ecc25c'],[.5,'#c68f28'],[1,'#8a6012']]));
+    poly(T, lg(-.5,-.48,.84,-.2,[[0,'#fff2c2'],[1,'#e6b84e']]));
+    poly(S, lg(.5,-.4,.84,.5,[[0,'#a87a1e'],[1,'#573b09']]));
+    ctx.save(); ctx.beginPath(); [F,T,S].forEach(f=>f.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y))); 
+    for(let i=0;i<26;i++){                              /* crinkled thermal foil */
+      const x=-.5+rnd(i)*1.34, y=-.45+rnd(i+40)*.95, l=.05+rnd(i+80)*.1, a=rnd(i+120)*6.28;
+      ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l*.8); ctx.lineTo(x+Math.cos(a+2)*l*.7,y+Math.sin(a+2)*l*.6); ctx.closePath();
+      ctx.fillStyle = i%2 ? 'rgba(255,248,215,.28)' : 'rgba(70,40,0,.26)'; ctx.fill();
+    }
+    ctx.restore();
+    poly([[-.38,.08],[.02,.08],[.02,.4],[-.38,.4]],'#1b222b','#b3bdc9');            // radiator panel
+    ctx.strokeStyle='rgba(255,255,255,.12)'; ctx.lineWidth=lw*.7; ctx.beginPath(); for(let i=1;i<4;i++){ ctx.moveTo(-.38,.08+i*.08); ctx.lineTo(.02,.08+i*.08) } ctx.stroke();
+    ctx.fillStyle='#303a46'; ctx.beginPath(); ctx.arc(.26,.25,.17,0,7); ctx.fill(); ctx.strokeStyle='#c4cdd8'; ctx.lineWidth=lw*1.6; ctx.stroke();   // camera aperture
+    ctx.fillStyle = lg(.14,.13,.38,.37,[[0,'#7cc0ff'],[1,'#0b2f66']]); ctx.beginPath(); ctx.arc(.26,.25,.11,0,7); ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,.7)'; ctx.beginPath(); ctx.arc(.22,.21,.03,0,7); ctx.fill();
+    poly([[-.3,-.3],[-.04,-.3],[.12,-.42],[-.14,-.42]],'#232b35','#9aa5b2');       // star tracker on the top face
+    ctx.strokeStyle='#aab4c0'; ctx.lineWidth=.045; ctx.beginPath(); ctx.moveTo(.28,-.34); ctx.lineTo(.2,-.78); ctx.stroke();   // antenna mast
+    ctx.save(); ctx.translate(.2,-.84); ctx.rotate(-.35); ctx.fillStyle = lg(-.3,0,.3,0,[[0,'#aeb8c4'],[.5,'#ffffff'],[1,'#8f9aa8']]);
+    ctx.beginPath(); ctx.ellipse(0,0,.3,.1,0,0,7); ctx.fill(); ctx.strokeStyle='#6f7a88'; ctx.lineWidth=lw; ctx.stroke(); ctx.restore();
+    ctx.strokeStyle='rgba(255,255,255,.55)'; ctx.lineWidth=lw*1.2; ctx.beginPath(); ctx.moveTo(-.5,.5); ctx.lineTo(-.5,-.2); ctx.lineTo(-.16,-.48); ctx.lineTo(.84,-.48); ctx.stroke();   // lit edges
     ctx.restore();
     if(p[2]){ /* scan beam toward Nigeria when it faces us */
       const c = proj(NIGERIA), vis = d3.geoDistance(NIGERIA, proj.invert([W/2,W/2])) < 1.35;
@@ -423,41 +525,105 @@ document.getElementById('yr').textContent = new Date().getFullYear();
     ctx.beginPath(); ctx.arc(p[0],p[1],r+ph*r*4,0,7); ctx.stroke(); ctx.globalAlpha = 1;
   }
 
+  const px = new Float32Array(MV.length), py = new Float32Array(MV.length), pv = new Uint8Array(MV.length);
+  const BLOBS = [[10,23,24,'rgba(224,192,110,A)'],[45,24,14,'rgba(224,192,110,A)'],[134,-25,15,'rgba(222,186,110,A)'],[105,42,13,'rgba(214,190,128,A)'],[21,-24,9,'rgba(222,186,110,A)'],[-105,32,9,'rgba(214,182,110,A)'],
+    [-62,-4,18,'rgba(38,128,52,A)'],[22,-1,13,'rgba(38,128,52,A)'],[-2,7,9,'rgba(46,140,56,A)'],[108,-2,12,'rgba(38,128,52,A)'],[90,62,26,'rgba(70,134,84,A)'],[-100,58,22,'rgba(70,134,84,A)'],
+    [88,33,10,'rgba(176,156,114,A)'],[-70,-15,8,'rgba(150,140,100,A)'],[-42,73,14,'rgba(240,246,250,A)'],[0,-84,20,'rgba(240,246,250,A)'],[80,20,9,'rgba(60,140,60,A)']];
+  let last = 0, seen = true, cursor = 0, q = 0, cost = 0, nf = 0;   // q 0 = clean surface (default); the mesh path below is kept but switched off
+  new IntersectionObserver(es=>{ seen = es[0].isIntersecting }).observe(box);
+  function classify(){            /* mark which facets touch land so sea facets are never drawn (done in small slices) */
+    const end = performance.now() + 5;
+    while(cursor < TRI.length && performance.now() < end){
+      const tr = TRI[cursor++], v = [tr.a,tr.b,tr.c];
+      tr.land = d3.geoContains(land, tr.cl) || v.some(i=>d3.geoContains(land, VLL[i]));
+    }
+  }
+  const gp = d3.geoPath(proj);
   function frame(now){
-    const t = (now - t0)/1000;
-    if(!drag && !reduce) lon += .16;
+    requestAnimationFrame(frame);
+    if(document.hidden || !seen) { last = now; return }
+    if(now - last < 32) return;                       // about 30 frames a second is plenty
+    const dt = Math.min((now - last)/1000, .1); last = now;
+    const tStart = performance.now(), t = (now - t0)/1000, cx = W/2, cy = W/2;
+    if(!drag && !reduce) lon += 9.6*dt;               // same spin speed as before
     proj.rotate([lon, lat]);
+    if(q>=1 && land && cursor < TRI.length) classify();
     ctx.clearRect(0,0,W,W);
 
     const th = t*.7, behind = Math.sin(th) <= 0;
-    orbit(false); if(behind) satellite(th, t);            // satellite while behind the globe
+    orbit(false); if(behind) satellite(th, t, true);      // satellite while behind the globe
 
-    /* glow + sphere */
-    const glow = ctx.createRadialGradient(W/2,W/2,R*.95,W/2,W/2,R*1.2);
-    glow.addColorStop(0,'rgba(47,178,31,.28)'); glow.addColorStop(1,'rgba(47,178,31,0)');
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(W/2,W/2,R*1.2,0,7); ctx.fill();
-    const sph = ctx.createRadialGradient(W/2-R*.35,W/2-R*.4,R*.1,W/2,W/2,R);
-    sph.addColorStop(0,'#14703a'); sph.addColorStop(1,'#07301a');
-    ctx.beginPath(); path({type:'Sphere'}); ctx.fillStyle = sph; ctx.fill();
+    /* atmosphere halo */
+    const halo = ctx.createRadialGradient(cx,cy,R*.98,cx,cy,R*1.2);
+    halo.addColorStop(0,'rgba(90,170,255,.45)'); halo.addColorStop(.35,'rgba(90,170,255,.16)'); halo.addColorStop(1,'rgba(90,170,255,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx,cy,R*1.2,0,7); ctx.fill();
+    /* ocean */
+    const oc = ctx.createRadialGradient(cx-R*.38,cy-R*.42,R*.05,cx,cy,R*1.02);
+    oc.addColorStop(0,'#46a8ff'); oc.addColorStop(.35,'#1b67c4'); oc.addColorStop(1,'#06224f');
+    ctx.beginPath(); path({type:'Sphere'}); ctx.fillStyle = oc; ctx.fill();
 
-    ctx.beginPath(); path(grat); ctx.strokeStyle = 'rgba(160,230,160,.12)'; ctx.lineWidth = W*.0018; ctx.stroke();
-    if(land){
-      ctx.beginPath(); path(land); ctx.fillStyle = '#35b92a'; ctx.globalAlpha = .92; ctx.fill(); ctx.globalAlpha = 1;
-      ctx.strokeStyle = 'rgba(8,50,22,.55)'; ctx.lineWidth = W*.0016; ctx.stroke();
+    /* project the mesh once per frame */
+    if(q>=1){
+    const lr=lon*Math.PI/180, cL=Math.cos(lr), sL=Math.sin(lr), pr=lat*Math.PI/180, cP=Math.cos(pr), sP=Math.sin(pr);
+    for(let i=0;i<MV.length;i++){            /* same rotation the map library uses, without its overhead */
+      const v=MV[i], x1=v[0]*cL-v[1]*sL, y1=v[0]*sL+v[1]*cL, x2=x1*cP-v[2]*sP, z2=v[2]*cP+x1*sP;
+      if(x2>0){ px[i]=cx+R*y1; py[i]=cy-R*z2; pv[i]=1 } else pv[i]=0;
     }
-    /* night-side shade for depth */
-    const sh = ctx.createRadialGradient(W/2-R*.4,W/2-R*.45,R*.2,W/2,W/2,R*1.05);
-    sh.addColorStop(0,'rgba(0,0,0,0)'); sh.addColorStop(1,'rgba(0,20,8,.5)');
-    ctx.beginPath(); path({type:'Sphere'}); ctx.fillStyle = sh; ctx.fill();
+    }
+    /* triangle wireframe over the sea */
+    ctx.beginPath();
+    if(q>=2) for(const [a,b] of ME){ if(pv[a]&&pv[b]){ ctx.moveTo(px[a],py[a]); ctx.lineTo(px[b],py[b]) } }
+    ctx.strokeStyle = 'rgba(150,215,255,.3)'; ctx.lineWidth = D*.8; ctx.stroke();
+
+    if(land){
+      const LP = new Path2D(gp(land));
+      /* raised coast: a shadow, then a darker copy of the land pushed away from the light */
+      ctx.save(); ctx.translate(R*.03, R*.036); ctx.fillStyle = 'rgba(0,12,45,.32)'; ctx.fill(LP); ctx.restore();
+      ctx.save(); ctx.translate(R*.011, R*.014); ctx.fillStyle = '#6b7767'; ctx.fill(LP); ctx.restore();
+      ctx.fillStyle = '#a5cc3c'; ctx.fill(LP);
+      ctx.save(); ctx.clip(LP);
+      for(const [lo,la,rd,col] of BLOBS){
+        const q2 = proj([lo,la]); if(!q2) continue;
+        const nx=(q2[0]-cx)/R, ny=(q2[1]-cy)/R, z=Math.sqrt(Math.max(0,1-nx*nx-ny*ny)), r=R*rd*Math.PI/180*(.35+.65*z);
+        const g=ctx.createRadialGradient(q2[0],q2[1],0,q2[0],q2[1],r); g.addColorStop(0,col.replace('A',(.8*Math.min(1,z*2.2)).toFixed(2))); g.addColorStop(1,col.replace('A','0'));
+        ctx.fillStyle=g; ctx.fillRect(q2[0]-r,q2[1]-r,2*r,2*r);
+      }
+      ctx.restore();
+      /* faceted, lit ground inside the coastline */
+      ctx.save(); ctx.clip(LP);
+      for(const tr of (q>=1 ? TRI : [])){
+        if(tr.land === false) continue;
+        const {a,b,c} = tr; if(!(pv[a]&&pv[b]&&pv[c])) continue;
+        const mx=(px[a]+px[b]+px[c])/3, my=(py[a]+py[b]+py[c])/3, nx=(mx-cx)/R, ny=(my-cy)/R, nz=Math.sqrt(Math.max(0,1-nx*nx-ny*ny));
+        const lam = Math.max(0,(nx*LX+ny*LY+nz*LZ)/LL), sh = (.64+.56*lam)*tr.h;
+        ctx.fillStyle = 'rgb('+Math.min(255,tr.col[0]*sh)+','+Math.min(255,tr.col[1]*sh)+','+Math.min(255,tr.col[2]*sh)+')';
+        ctx.beginPath(); ctx.moveTo(px[a],py[a]); ctx.lineTo(px[b],py[b]); ctx.lineTo(px[c],py[c]); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(255,255,225,.4)'; ctx.lineWidth = D*1.1; ctx.stroke(LP);
+    }
+
+    /* sphere lighting: sun highlight, dark limb, bright atmosphere edge */
+    const hl = ctx.createRadialGradient(cx-R*.42,cy-R*.46,0,cx-R*.42,cy-R*.46,R*.95);
+    hl.addColorStop(0,'rgba(255,255,255,.28)'); hl.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.beginPath(); path({type:'Sphere'}); ctx.fillStyle = hl; ctx.fill();
+    const sh = ctx.createRadialGradient(cx-R*.35,cy-R*.4,R*.45,cx,cy,R*1.03);
+    sh.addColorStop(0,'rgba(0,10,40,0)'); sh.addColorStop(1,'rgba(0,10,40,.5)');
+    ctx.fillStyle = sh; ctx.fill();
+    const rim = ctx.createRadialGradient(cx,cy,R*.82,cx,cy,R);
+    rim.addColorStop(0,'rgba(120,200,255,0)'); rim.addColorStop(1,'rgba(140,215,255,.5)');
+    ctx.fillStyle = rim; ctx.fill();
 
     const ph = (t%2)/2;
     marker(NIGERIA, '#ffffff', R*.022, ph);
     FIRES.forEach((f,i)=> marker(f, '#ff7a1a', R*.013, ((t+i*.37)%1.6)/1.6));
 
-    ctx.beginPath(); path({type:'Sphere'}); ctx.strokeStyle='rgba(180,240,180,.35)'; ctx.lineWidth=W*.003; ctx.stroke();
+    ctx.beginPath(); path({type:'Sphere'}); ctx.strokeStyle='rgba(190,230,255,.5)'; ctx.lineWidth=W*.0022; ctx.stroke();
 
-    orbit(true); if(!behind) satellite(th, t);            // satellite while in front
-    requestAnimationFrame(frame);
+    orbit(true); if(!behind) satellite(th, t, false);     // satellite while in front
+    /* slow phone? quietly step the detail down instead of freezing */
+    cost = cost*.9 + (performance.now()-tStart)*.1;
+    if(++nf > 40 && nf % 20 === 0){ if(cost > 70 && q > 0) q = 0; else if(cost > 38 && q > 1) q = 1 }
   }
   requestAnimationFrame(frame);
 
@@ -495,6 +661,4 @@ document.getElementById('yr').textContent = new Date().getFullYear();
  document.addEventListener('keydown',e=>{if(e.key==='Escape')set(false)});})();
 </script>
 </body>
-  </html>
-                                                                                                                                                                                                                                                                                                                                          
-    
+</html>
