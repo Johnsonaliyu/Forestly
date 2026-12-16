@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in to Forestly</title>
+<meta name="description" content="Sign in or create a free Forestly account to watch forests from space and get Telegram alerts.">
+<meta name="theme-color" content="#f7fbf5">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+:root{
+  --deep:#0b3d1e; --forest:#0f5a2a; --leaf:#2fb21f; --mint:#eaf5e4; --paper:#f7fbf5;
+  --ink:#0f2417; --muted:#4b6554; --line:#d3e4cd; --err:#b3261e; --errbg:#fdecea;
+  --display:"Bricolage Grotesque","Arial Black",system-ui,sans-serif;
+  --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+h1,h2,h3{font-family:var(--display);line-height:1.05;margin:0;letter-spacing:-.025em}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px;width:100%}
+[hidden]{display:none!important}
+
+/* header: same as the homepage */
+nav{position:sticky;top:0;z-index:20;background:rgba(247,251,245,.9);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;justify-content:space-between;height:84px;position:relative}
+nav img{height:60px;display:block}
+nav .wrap>a{font:800 26px var(--display);text-decoration:none;color:var(--deep)}
+.burger{width:48px;height:48px;border-radius:14px;border:1.5px solid var(--line);background:#fff;display:grid;place-content:center;gap:5px;cursor:pointer;padding:0}
+.burger span{display:block;width:22px;height:2.5px;border-radius:2px;background:var(--deep);transition:transform .25s,opacity .2s}
+.burger[aria-expanded=true] span:nth-child(1){transform:translateY(7.5px) rotate(45deg)}
+.burger[aria-expanded=true] span:nth-child(2){opacity:0}
+.burger[aria-expanded=true] span:nth-child(3){transform:translateY(-7.5px) rotate(-45deg)}
+.menu{position:absolute;right:24px;top:78px;min-width:220px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:8px;box-shadow:0 18px 44px rgba(11,61,30,.18)}
+.menu a{display:block;padding:13px 16px;border-radius:12px;text-decoration:none;font-weight:600;font-size:17px;color:var(--deep)}
+.menu a:hover{background:var(--mint)}
+
+/* page */
+main{flex:1;position:relative;overflow:hidden;overflow:clip;padding:56px 0 72px}
+main:before{content:"";position:absolute;inset:-20% -10% auto auto;width:720px;height:720px;border-radius:50%;background:radial-gradient(circle,rgba(47,178,31,.16),rgba(47,178,31,0) 65%);pointer-events:none}
+main:after{content:"";position:absolute;left:-180px;bottom:-220px;width:560px;height:560px;border-radius:50%;border:1.5px dashed rgba(47,178,31,.35);pointer-events:none}
+.grid{position:relative;z-index:1;display:grid;grid-template-columns:1.05fr 1fr;gap:64px;align-items:center}
+.pitch h1{font-size:clamp(38px,4.8vw,62px);font-weight:800;color:var(--deep)}
+.pitch h1 em{font-style:normal;color:var(--leaf)}
+.pitch p.lead{font-size:19px;color:var(--muted);max-width:28em;margin:20px 0 30px}
+.points{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+.points li{display:flex;gap:14px;align-items:flex-start;color:var(--ink);font-weight:500}
+.points i{flex:none;width:42px;height:42px;border-radius:14px;background:#fff;border:1px solid var(--line);display:grid;place-items:center}
+.points svg{width:22px;height:22px;stroke:var(--forest);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.points small{display:block;color:var(--muted);font-weight:400;font-size:15px;line-height:1.45}
+
+/* card */
+.card{background:#fff;border:1px solid var(--line);border-radius:28px;padding:36px 34px 30px;box-shadow:0 24px 60px rgba(11,61,30,.12);max-width:480px;width:100%;justify-self:center}
+.card h2{font-size:34px;font-weight:800;color:var(--deep)}
+.card .sub{color:var(--muted);margin:8px 0 24px;font-size:16.5px}
+.field{margin-bottom:18px}
+.field label,.rowlab{display:block;font-weight:600;font-size:15px;color:var(--deep);margin-bottom:8px}
+.rowlab{display:flex;justify-content:space-between;align-items:baseline}
+.rowlab a,.link{font-weight:600;font-size:14.5px;color:var(--forest);text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:0;cursor:pointer;font-family:inherit}
+.box{position:relative}
+.box>svg{position:absolute;left:16px;top:50%;transform:translateY(-50%);width:20px;height:20px;stroke:#7a9483;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.box input{width:100%;height:54px;border:1.5px solid #c5d9bd;border-radius:14px;padding:0 16px 0 46px;font:500 17px var(--body);color:var(--ink);background:#fbfefa;transition:border-color .2s,box-shadow .2s}
+.box input::placeholder{color:#93a89a}
+.box input:focus{outline:0;border-color:var(--leaf);box-shadow:0 0 0 4px rgba(47,178,31,.18);background:#fff}
+.box.bad input{border-color:var(--err);box-shadow:0 0 0 4px rgba(179,38,30,.1)}
+.box.pw input{padding-right:78px}
+.eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);height:38px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:var(--forest);font:600 14px var(--body);cursor:pointer}
+.eye:hover{background:var(--mint)}
+.hint{font-size:13.5px;color:var(--muted);margin-top:7px;min-height:1.2em}
+.hint.bad{color:var(--err)}
+.meter{display:flex;gap:5px;margin-top:9px}
+.meter i{flex:1;height:5px;border-radius:3px;background:#e1ecdc;transition:background .25s}
+.msg{border-radius:14px;padding:12px 14px;font-size:15px;margin-bottom:16px;line-height:1.45}
+.msg.err{background:var(--errbg);color:var(--err)}
+.msg.ok{background:var(--mint);color:var(--deep)}
+.btn{display:flex;width:100%;align-items:center;justify-content:center;gap:10px;height:56px;border-radius:999px;background:var(--forest);color:#fff;font:600 17px var(--body);border:2px solid var(--forest);cursor:pointer;text-decoration:none;transition:background .2s,transform .2s}
+.btn:hover{background:var(--deep);transform:translateY(-1px)}
+.btn:disabled{opacity:.7;cursor:progress;transform:none}
+.btn.ghost{background:#fff;color:var(--forest)}
+.btn.ghost:hover{background:var(--mint)}
+.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,255,255,.4);border-top-color:#fff;animation:rot .7s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+.alt{margin-top:22px;text-align:center;color:var(--muted);font-size:15.5px}
+.divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:14px;margin:24px 0 16px}
+.divider:before,.divider:after{content:"";flex:1;height:1px;background:var(--line)}
+.done{text-align:center;padding:8px 0 4px}
+.done .ico{width:68px;height:68px;border-radius:50%;background:var(--mint);display:grid;place-items:center;margin:0 auto 18px}
+.done .ico svg{width:32px;height:32px;stroke:var(--forest);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.done p{color:var(--muted);margin:10px 0 22px}.done b{color:var(--ink);word-break:break-all}
+.done .btn{margin-top:10px}
+
+/* footer */
+footer{border-top:1px solid var(--line);padding:44px 0 36px;color:var(--muted);font-size:15px;text-align:center;background:var(--mint)}
+footer .wrap{display:flex;flex-direction:column;align-items:center;gap:8px}
+footer .small{font-size:14.5px}
+footer .credit{font-family:var(--display);font-weight:800;font-size:clamp(15px,4.1vw,26px);letter-spacing:-.01em;color:var(--deep);background:#fff;border:1px solid var(--line);border-radius:999px;padding:12px 20px;margin-top:16px;white-space:nowrap;box-shadow:0 8px 22px rgba(11,61,30,.1)}
+footer .credit b{color:var(--forest)}
+footer .heart{display:inline-block;color:#e0245e;animation:beat 1.6s ease-in-out infinite}
+@keyframes beat{0%,100%{transform:scale(1)}14%{transform:scale(1.25)}28%{transform:scale(1)}42%{transform:scale(1.2)}70%{transform:scale(1)}}
+
+@media (max-width:900px){
+  .grid{grid-template-columns:1fr;gap:0}.pitch{display:none}
+  main{padding:32px 0 56px}main:after{display:none}
+}
+@media (max-width:560px){
+  nav img{height:54px}.menu{right:16px}.wrap{padding:0 16px}
+  .card{padding:28px 20px 24px;border-radius:24px}.card h2{font-size:30px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a href="./" aria-label="Forestly home"><img src="logo.png" alt="Forestly — Detect. Alert. Protect." onerror="this.replaceWith('Forestly')"></a>
+    <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
+    <div class="menu" id="menu" hidden>
+      <a href="./">Home</a>
+      <a href="#signin" data-mode="signin">Sign in</a>
+      <a href="#create" data-mode="create">Create account</a>
+      <a href="./#faq">FAQ</a>
+    </div>
+  </div>
+</nav>
+
+<main>
+  <div class="wrap grid">
+
+    <section class="pitch" aria-label="Why Forestly">
+      <h1>Your forests, <em>watched from space.</em></h1>
+      <p class="lead">Create a free account, mark the forest you care about, and Forestly tells you on Telegram when trees go missing.</p>
+      <ul class="points">
+        <li><i><svg viewBox="0 0 24 24"><path d="M21 4 3 11l6 2.5L11.5 20z"/><path d="m9 13.5 5-4"/></svg></i><span>Alerts on Telegram<small>Straight to your phone, no extra app to install.</small></span></li>
+        <li><i><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M7 15l2.5-3 2 2.5M15 14l2-2.5 2 3"/></svg></i><span>Before and after pictures<small>See exactly what changed, with the loss outlined.</small></span></li>
+        <li><i><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.2 7.6 8 9 4.8-1.4 8-4.5 8-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg></i><span>Protected area checks<small>Know when loss is inside a reserve and who to tell.</small></span></li>
+      </ul>
+    </section>
+
+    <section class="card" id="card" aria-live="polite">
+      <form id="form" novalidate>
+        <h2 id="title">Sign in</h2>
+        <p class="sub" id="sub">Welcome back. Pick up where you left off.</p>
+
+        <div class="msg" id="msg" role="alert" hidden></div>
+
+        <div class="field" id="fEmail">
+          <label for="email">Email</label>
+          <div class="box" id="bEmail">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7.5 8 6 8-6"/></svg>
+            <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="hint" id="hEmail"></div>
+        </div>
+
+        <div class="field" id="fPass">
+          <div class="rowlab"><label for="password" id="lPass" style="margin:0">Password</label><a href="#forgot" id="forgotLink" data-mode="forgot">Forgot password?</a></div>
+          <div class="box pw" id="bPass" style="margin-top:8px">
+            <svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>
+            <input id="password" type="password" autocomplete="current-password" placeholder="Your password">
+            <button type="button" class="eye" id="eye" aria-label="Show password">Show</button>
+          </div>
+          <div class="meter" id="meter" hidden><i></i><i></i><i></i></div>
+          <div class="hint" id="hPass"></div>
+        </div>
+
+        <button class="btn" id="go" type="submit"><span id="goText">Sign in</span></button>
+      </form>
+
+      <div class="alt" id="alt"></div>
+
+      <div class="done" id="done" hidden>
+        <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7.5 8 6 8-6"/></svg></div>
+        <h2 id="doneTitle">Check your email</h2>
+        <p id="doneText"></p>
+        <button class="btn ghost" id="resend" type="button" hidden>Send the email again</button>
+        <button class="btn" id="backBtn" type="button">Back to sign in</button>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="small">© <span id="yr"></span> Forestly. Detect. Alert. Protect.</span>
+    <span class="small">Satellite data: Copernicus Sentinel-2</span>
+    <span class="small">Fires: NASA FIRMS</span>
+    <div class="credit">Built with <span class="heart" aria-label="love">❤️</span> by <b>Johnson</b> and <b>Godwin</b></div>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+$('yr').textContent = new Date().getFullYear();
+
+/* ---------- header menu ---------- */
+(function(){const b=$('burger'),m=$('menu');
+ const set=o=>{m.hidden=!o;b.setAttribute('aria-expanded',o);b.setAttribute('aria-label',o?'Close menu':'Open menu')};
+ b.addEventListener('click',e=>{e.stopPropagation();set(m.hidden)});
+ m.addEventListener('click',()=>set(false));
+ document.addEventListener('click',e=>{if(!m.hidden&&!m.contains(e.target))set(false)});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')set(false)});})();
+
+/* ---------- state ---------- */
+let db = null, mode = 'signin', busy = false, lastEmail = '';
+const recovering = /type=recovery/.test(location.hash);
+const hashErr = new URLSearchParams(location.hash.slice(1)).get('error_description');
+
+const MODES = {
+  signin: { title:'Sign in',            sub:'Welcome back. Pick up where you left off.',        btn:'Sign in' },
+  create: { title:'Create your account', sub:'It is free and takes under a minute.',             btn:'Create account' },
+  forgot: { title:'Reset your password', sub:'Enter your email and we will send you a link.',    btn:'Send reset link' },
+  reset:  { title:'Choose a new password', sub:'Pick something you have not used here before.',  btn:'Save password' }
+};
+
+function setMode(m, keep){
+  mode = m;
+  const c = MODES[m];
+  $('title').textContent = c.title; $('sub').textContent = c.sub; $('goText').textContent = c.btn;
+  $('form').hidden = false; $('done').hidden = true; $('alt').hidden = false;
+  $('fEmail').hidden = (m === 'reset');
+  $('fPass').hidden = (m === 'forgot');
+  $('forgotLink').hidden = (m !== 'signin');
+  $('lPass').textContent = (m === 'reset') ? 'New password' : 'Password';
+  $('password').autocomplete = (m === 'signin') ? 'current-password' : 'new-password';
+  $('password').placeholder = (m === 'signin') ? 'Your password' : 'At least 6 characters';
+  $('meter').hidden = !(m === 'create' || m === 'reset');
+  setPw(false);
+  if(!keep){ $('password').value = ''; }
+  clearErrors(); showMsg('');
+  strength();
+  const alt = $('alt');
+  if(m === 'signin') alt.innerHTML = '<div class="divider">New to Forestly?</div><button class="btn ghost" type="button" data-mode="create">Create account</button>';
+  else if(m === 'create') alt.innerHTML = 'Already have an account? <button class="link" type="button" data-mode="signin">Sign in</button>';
+  else if(m === 'forgot') alt.innerHTML = '<button class="link" type="button" data-mode="signin">Back to sign in</button>';
+  else alt.hidden = true;
+  document.title = (m === 'create' ? 'Create your Forestly account' : m === 'signin' ? 'Sign in to Forestly' : c.title + ' · Forestly');
+  const h = (m === 'create') ? '#create' : (m === 'forgot') ? '#forgot' : '';
+  if(m !== 'reset') history.replaceState(null, '', location.pathname + location.search + h);
+  setTimeout(()=>{ ($(m === 'reset' ? 'password' : 'email')).focus({preventScroll:true}) }, 60);
+}
+
+/* ---------- small helpers ---------- */
+function showMsg(t, ok){ const e = $('msg'); e.hidden = !t; e.textContent = t || ''; e.className = 'msg ' + (ok ? 'ok' : 'err') }
+function clearErrors(){ ['Email','Pass'].forEach(k=>{ $('b'+k).classList.remove('bad'); $('h'+k).textContent=''; $('h'+k).classList.remove('bad') }) }
+function bad(k, t){ $('b'+k).classList.add('bad'); const h = $('h'+k); h.textContent = t; h.classList.add('bad') }
+function setBusy(on){
+  busy = on; $('go').disabled = on;
+  $('go').innerHTML = on ? '<span class="spin"></span><span>Please wait…</span>' : '<span id="goText">' + MODES[mode].btn + '</span>';
+}
+function setPw(show){ $('password').type = show ? 'text' : 'password'; $('eye').textContent = show ? 'Hide' : 'Show'; $('eye').setAttribute('aria-label', show ? 'Hide password' : 'Show password') }
+function strength(){
+  const v = $('password').value, bars = $('meter').children;
+  let s = 0; if(v.length >= 6) s = 1; if(v.length >= 8 && /[a-z]/.test(v) && /[A-Z0-9]/.test(v)) s = 2; if(v.length >= 10 && /[a-z]/.test(v) && /[A-Z]/.test(v) && /[0-9\W]/.test(v)) s = 3;
+  const col = ['#e1ecdc','#e0a02b','#7fc23a','#2fb21f'][s];
+  [...bars].forEach((b,i)=> b.style.background = i < s ? col : '#e1ecdc');
+  if(!$('meter').hidden && v) { const h = $('hPass'); h.classList.remove('bad'); h.textContent = ['','Too short, use at least 6 characters.','Okay. Add a capital letter, number or symbol to make it stronger.','Strong password.'][s]; }
+  else if(!$('meter').hidden) $('hPass').textContent = 'Use at least 6 characters.';
+}
+const okEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+function friendly(err){
+  const m = (err && err.message || '').toLowerCase();
+  if(m.includes('invalid login')) return 'That email or password is not right. Check them and try again, or reset your password.';
+  if(m.includes('not confirmed')) return 'Please confirm your email first. We sent you a link when you created your account.';
+  if(m.includes('already registered') || m.includes('already been registered')) return 'An account with this email already exists. Try signing in instead.';
+  if(m.includes('rate') || m.includes('too many') || m.includes('seconds')) return 'Too many attempts. Please wait a minute and try again.';
+  if(m.includes('weak') || m.includes('at least')) return 'Please choose a password of at least 6 characters.';
+  if(m.includes('same password')) return 'Choose a different password from your old one.';
+  if(m.includes('fetch') || m.includes('network')) return 'We could not reach the server. Check your connection and try again.';
+  return (err && err.message) || 'Something went wrong. Please try again.';
+}
+function showDone(title, html, canResend){
+  $('form').hidden = true; $('alt').hidden = true; $('done').hidden = false;
+  $('doneTitle').textContent = title; $('doneText').innerHTML = html; $('resend').hidden = !canResend;
+}
+const goApp = () => location.replace('app.html');
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-mode]'); if(!t) return;
+  e.preventDefault(); setMode(t.dataset.mode, true);
+  if(!$('menu').hidden) $('menu').hidden = true;
+  window.scrollTo({top:0, behavior:'smooth'});
+});
+$('eye').addEventListener('click', () => setPw($('password').type === 'password'));
+$('password').addEventListener('input', () => { if(!$('meter').hidden) strength(); });
+$('email').addEventListener('blur', () => { const v = $('email').value.trim(); if(v && !okEmail(v)) bad('Email', 'Enter a valid email like name@example.com'); });
+$('email').addEventListener('input', () => { $('bEmail').classList.remove('bad'); $('hEmail').textContent=''; });
+$('backBtn').addEventListener('click', () => setMode('signin', true));
+$('resend').addEventListener('click', async () => {
+  if(!db || !lastEmail) return;
+  $('resend').disabled = true;
+  const { error } = await db.auth.resend({ type:'signup', email:lastEmail, options:{ emailRedirectTo: location.origin + '/login.html' } });
+  $('resend').disabled = false;
+  $('doneText').innerHTML = error
+    ? esc(friendly(error))
+    : 'We sent the email again to <b>' + esc(lastEmail) + '</b>. If you cannot see it, check your spam folder.';
+});
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- submit ---------- */
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if(busy) return;
+  if(!db){ showMsg('We are still connecting. Please try again in a moment.'); return; }
+  showMsg(''); clearErrors();
+  const email = $('email').value.trim(), pw = $('password').value;
+
+  if(mode !== 'reset'){
+    if(!email){ bad('Email', 'Enter your email.'); $('email').focus(); return; }
+    if(!okEmail(email)){ bad('Email', 'Enter a valid email like name@example.com'); $('email').focus(); return; }
+  }
+  if(mode !== 'forgot'){
+    if(!pw){ bad('Pass', mode === 'signin' ? 'Enter your password.' : 'Choose a password.'); $('password').focus(); return; }
+    if(mode !== 'signin' && pw.length < 6){ bad('Pass', 'Use at least 6 characters.'); $('password').focus(); return; }
+  }
+
+  setBusy(true);
+  let leaving = false;
+  try {
+    if(mode === 'signin'){
+      const { error } = await db.auth.signInWithPassword({ email, password: pw });
+      if(error) throw error;
+      leaving = true; goApp(); return;
+    }
+    if(mode === 'create'){
+      const { data, error } = await db.auth.signUp({ email, password: pw, options:{ emailRedirectTo: location.origin + '/login.html' } });
+      if(error) throw error;
+      if(data.session){ leaving = true; goApp(); return; }
+      // with email confirmation on, an email that already exists comes back with no identities
+      if(data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) throw new Error('User already registered');
+      lastEmail = email;
+      showDone('Check your email', 'We sent a confirmation link to <b>' + esc(email) + '</b>. Open it to finish creating your account.', true);
+      return;
+    }
+    if(mode === 'forgot'){
+      const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/login.html' });
+      if(error) throw error;
+      lastEmail = email;
+      showDone('Check your email', 'If an account exists for <b>' + esc(email) + '</b>, we sent a link to reset your password.', false);
+      return;
+    }
+    if(mode === 'reset'){
+      const { error } = await db.auth.updateUser({ password: pw });
+      if(error) throw error;
+      leaving = true; goApp(); return;
+    }
+  } catch(err){
+    showMsg(friendly(err));
+  } finally {
+    if(!leaving) setBusy(false);
+  }
+});
+
+/* ---------- start ---------- */
+(async function init(){
+  try {
+    const cfg = await (await fetch('/api/config')).json();
+    db = supabase.createClient(cfg.url, cfg.anon);
+  } catch(e){
+    showMsg('We could not reach the server. Check your connection and reload the page.');
+    $('go').disabled = true;
+    return;
+  }
+  db.auth.onAuthStateChange(event => { if(event === 'PASSWORD_RECOVERY') setMode('reset', true); });
+  // wait for the client to read any link from an email before touching the address bar
+  const { data: { session } } = await db.auth.getSession();
+  if(session && !recovering){ goApp(); return; }
+  const h = location.hash;
+  setMode(recovering ? 'reset' : h === '#create' ? 'create' : h === '#forgot' ? 'forgot' : 'signin', true);
+  if(hashErr) showMsg(hashErr);
+})();
+</script>
+</body>
+</html>
