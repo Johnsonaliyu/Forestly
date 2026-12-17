@@ -48,6 +48,7 @@ def sb(method, table, params=None, body=None, prefer="return=representation"):
 
 # ---------------- Supabase Storage (private bucket for alert pictures) ----------------
 IMAGE_BUCKET = "alert-images"
+MAP_BUCKET = "map-layers"
 
 
 def _storage_headers(extra=None):
@@ -59,17 +60,17 @@ def _storage_headers(extra=None):
     return h
 
 
-def storage_upload(path, data, content_type="image/png"):
-    r = httpx.post(f"{SUPABASE_URL}/storage/v1/object/{IMAGE_BUCKET}/{path}", content=data, timeout=60,
+def storage_upload(path, data, content_type="image/png", bucket=IMAGE_BUCKET):
+    r = httpx.post(f"{SUPABASE_URL}/storage/v1/object/{bucket}/{path}", content=data, timeout=60,
                    headers=_storage_headers({"Content-Type": content_type, "x-upsert": "true"}))
     if r.status_code >= 400:
         log.error("Storage upload failed: %s %s", r.status_code, r.text[:200])
         raise RuntimeError("Storage upload failed")
 
 
-def storage_sign(path, seconds=3600):
+def storage_sign(path, seconds=3600, bucket=IMAGE_BUCKET):
     """A temporary link to a private picture, or None."""
-    r = httpx.post(f"{SUPABASE_URL}/storage/v1/object/sign/{IMAGE_BUCKET}/{path}", timeout=30,
+    r = httpx.post(f"{SUPABASE_URL}/storage/v1/object/sign/{bucket}/{path}", timeout=30,
                    headers=_storage_headers({"Content-Type": "application/json"}),
                    json={"expiresIn": seconds})
     if r.status_code >= 400:
@@ -81,10 +82,10 @@ def storage_sign(path, seconds=3600):
     return url if url.startswith("http") else f"{SUPABASE_URL}/storage/v1{url if url.startswith('/') else '/' + url}"
 
 
-def storage_delete(paths):
+def storage_delete(paths, bucket=IMAGE_BUCKET):
     if not paths:
         return
-    r = httpx.request("DELETE", f"{SUPABASE_URL}/storage/v1/object/{IMAGE_BUCKET}", timeout=30,
+    r = httpx.request("DELETE", f"{SUPABASE_URL}/storage/v1/object/{bucket}", timeout=30,
                       headers=_storage_headers({"Content-Type": "application/json"}),
                       json={"prefixes": list(paths)})
     if r.status_code >= 400:
@@ -152,4 +153,5 @@ def notify_photo(user_id, png, caption=""):
     except Exception:
         log.warning("Could not send Telegram photo for user %s", user_id)
         return False
+
     
