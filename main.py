@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 import insights
-from common import (SUPABASE_URL, fernet, log, parse_ts, sb, storage_delete, storage_sign, tg,
+from common import (MAP_BUCKET, SUPABASE_URL, fernet, log, parse_ts, sb, storage_delete, storage_sign, tg,
                     update_area)
 
 SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
@@ -214,6 +214,8 @@ def delete_area(area_id: str, user_id=Depends(current_user)):
     try:                                 # the saved pictures go too (their rows follow the area)
         pages = sb("GET", "alert_pages", {"area_id": f"eq.{area_id}", "select": "image_path"}) or []
         storage_delete([p["image_path"] for p in pages if p.get("image_path")])
+        layers = sb("GET", "area_layers", {"area_id": f"eq.{area_id}", "select": "path"}) or []
+        storage_delete([x["path"] for x in layers if x.get("path")], MAP_BUCKET)
     except Exception:
         log.warning("Could not clear stored pictures for area %s", area_id)
     sb("DELETE", "watch_areas", {"id": f"eq.{area_id}", "user_id": f"eq.{user_id}"})
@@ -295,6 +297,32 @@ def list_alerts(user_id=Depends(current_user)):
     for r in rows:
         r["area_name"] = names.get(r["area_id"], "")
     return rows
+
+
+# ---------------- map layers (loss by year, risk, reserve pressure) ----------------
+@app.get("/api/areas/{area_id}/layers")
+def area_layers(area_id: str, user_id=Depends(current_user)):
+    get_area(area_id, user_id)
+    try:
+        rows = sb("GET", "area_layers", {"area_id": f"eq.{area_id}",
+                                         "select": "kind,path,west,south,east,north,meta,updated_at"}) or []
+    except RuntimeError:
+        return []                          # table not created yet
+    out = []
+    for r in rows:
+        url = storage_sign(r["path"], 3600, MAP_BUCKET) if r.get("path") else None
+        out.append({"kind": r["kind"], "url": url, "bounds": [r["west"], r["south"], r["east"], r["north"]],
+                    "meta": r.get("meta"), "updated_at": r.get("updated_at")})
+    return out
+
+
+@app.get("/api/map/layers")
+def map_layers(user_id=Depends(current_user)):
+    """A temporary link to the reserve ranking file, or null if it has not been made yet."""
+    try:
+        return {"reserves": storage_sign("reserves.geojson", 3600, MAP_BUCKET)}
+    except Exception:
+        return {"reserves": None}
 
 
 # ---------------- saved alert pages (picture + details) ----------------
