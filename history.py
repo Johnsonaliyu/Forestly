@@ -136,7 +136,9 @@ def hansen_history(area):
                      "forest_pct": clean(100 * forest_ha / total_ha) if total_ha else None,
                      "loss_ha": clean(loss_ha), "valid_pct": None, "scenes": None,
                      "note": version})
-    return rows, version, last_year
+    data = {"tc": tc, "loss": loss, "inside": inside, "forest0": forest0, "col0": col0,
+            "row_top": row_top, "last_year": last_year, "threshold": TREE_THRESHOLD}
+    return rows, version, last_year, data
 
 
 def main():
@@ -148,7 +150,7 @@ def main():
         return
     area = found[0]
     try:
-        rows, version, last_year = hansen_history(area)
+        rows, version, last_year, data = hansen_history(area)
         save_rows(rows)
     except Exception:
         log.exception("Hansen failed")
@@ -164,6 +166,13 @@ def main():
     except Exception:
         log.warning("Could not save the summary (run migration.sql in Supabase)")
 
+    # Map layers (loss by year, risk). A failure here never spoils the history above.
+    try:
+        from layers import save_layers
+        save_layers(area, data)
+    except Exception:
+        log.exception("Map layers failed (are scikit-learn, scipy and Pillow installed?)")
+
     update_area(area_id, history_status=f"Ready: Hansen 2000-{last_year}",
                 history_updated=datetime.now(timezone.utc).isoformat())
 
@@ -178,3 +187,4 @@ if __name__ == "__main__":
                         history_updated=datetime.now(timezone.utc).isoformat())
         except Exception:
             pass
+      
