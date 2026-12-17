@@ -1,0 +1,23 @@
+name: Reserve pressure
+
+on:
+  workflow_dispatch:
+
+jobs:
+  pressure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-pressure.txt
+      - run: pip install -r requirements-pressure.txt
+      - run: python pressure.py
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          ENC_SECRET: ${{ secrets.ENC_SECRET }}
+          
