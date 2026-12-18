@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard · Forestly</title>
+<meta name="theme-color" content="#f7fbf5">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{
+  --deep:#0b3d1e; --forest:#0f5a2a; --leaf:#2fb21f; --mint:#eaf5e4; --paper:#f7fbf5;
+  --ink:#0f2417; --muted:#4b6554; --line:#d3e4cd; --fire:#ff7a1a;
+  --err:#b3261e; --errbg:#fdecea; --warn:#9a5b00; --warnbg:#fff4dd; --info:#1d6fa8; --infobg:#e6f2fa;
+  --display:"Bricolage Grotesque","Arial Black",system-ui,sans-serif;
+  --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+[hidden],.hidden{display:none!important}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+h1,h2,h3{font-family:var(--display);line-height:1.1;margin:0;letter-spacing:-.02em}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+:focus-visible{outline:3px solid var(--leaf);outline-offset:2px}
+
+/* ---------- top bar ---------- */
+.nav{position:sticky;top:0;z-index:30;background:rgba(247,251,245,.9);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:14px;height:66px}
+.nav .brand{display:block;line-height:0}
+.nav .brand img{height:38px;width:auto;display:block}
+.nav .links{display:none;gap:6px;margin-left:18px}
+.nav .links a{padding:8px 14px;border-radius:999px;text-decoration:none;font-weight:600;font-size:15px;color:var(--muted)}
+.nav .links a:hover{background:var(--mint);color:var(--ink)}
+.nav .links a.on{background:var(--mint);color:var(--forest)}
+.nav .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.avatar{width:36px;height:36px;border-radius:50%;background:var(--forest);color:#fff;display:grid;place-items:center;font:800 15px var(--display);text-transform:uppercase}
+.who{display:none;font-size:14px;color:var(--muted);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(min-width:760px){.nav .links{display:flex}.who{display:block}#mapBtn{display:none}}
+
+/* ---------- buttons ---------- */
+button,.btn{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 20px;border:2px solid var(--forest);border-radius:999px;background:var(--forest);color:#fff;font:600 15px var(--body);text-decoration:none;cursor:pointer;transition:background .15s,transform .15s,box-shadow .15s;margin:0}
+button:hover,.btn:hover{background:var(--deep);border-color:var(--deep)}
+button:active{transform:scale(.98)}
+button.alt,.btn.alt{background:var(--mint);color:var(--forest);border-color:var(--mint)}
+button.alt:hover,.btn.alt:hover{background:#dcefd4;border-color:#dcefd4}
+button.ghost,.btn.ghost{background:transparent;color:var(--forest);border-color:var(--line)}
+button.ghost:hover,.btn.ghost:hover{background:var(--mint)}
+button.danger{background:transparent;color:var(--err);border-color:#f0c8c4}
+button.danger:hover{background:var(--errbg);border-color:#e9b3ad}
+button.danger.armed{background:var(--err);color:#fff;border-color:var(--err)}
+button.sm,.btn.sm{min-height:38px;padding:6px 14px;font-size:14px}
+button.off{background:#fff;color:var(--ink);border-color:var(--line)}
+button svg,.btn svg{width:18px;height:18px;flex:none}
+button:disabled{opacity:.55;cursor:wait}
+.nav button,.nav .btn{min-height:40px;padding:8px 16px;white-space:nowrap}
+@media(max-width:520px){.avatar{display:none}.nav .wrap{gap:8px}.nav button,.nav .btn{padding:8px 13px;font-size:14px}}
+
+/* ---------- page ---------- */
+main{padding:28px 0 56px}
+.eyebrow{font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--forest)}
+.welcome{display:grid;gap:20px;margin-bottom:22px}
+.welcome h1{font-size:clamp(34px,6vw,54px);font-weight:800;color:var(--deep);margin-top:6px}
+.welcome p{margin:8px 0 0;color:var(--muted);font-size:18px;max-width:32em}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;gap:2px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px 14px 12px;font:inherit;color:inherit;min-height:0;cursor:pointer;transition:transform .2s,box-shadow .2s}
+.stat:hover{background:#fff;transform:translateY(-2px);box-shadow:0 10px 26px rgba(11,61,30,.09);border-color:var(--line)}
+.stat svg{width:22px;height:22px;stroke:var(--forest);margin-bottom:6px}
+.stat b{font:800 clamp(19px,5.2vw,24px) var(--display);letter-spacing:-.02em;color:var(--deep);line-height:1.1}
+.stat span{font-size:13px;color:var(--muted);font-weight:500}
+.stat.good b{color:var(--leaf)}
+.stat.warn b{color:var(--fire)}
+@media(min-width:900px){.welcome{grid-template-columns:1fr minmax(380px,520px);align-items:end}}
+
+.layout{display:flex;flex-direction:column;gap:20px}
+.col{display:contents}
+.o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}
+@media(min-width:980px){
+  .layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:24px;align-items:start}
+  .col{display:flex;flex-direction:column;gap:24px;min-width:0}
+  .layout>.col>*{order:0}
+  .col.side{position:sticky;top:90px}
+}
+
+.card{background:#fff;border:1px solid var(--line);border-radius:24px;padding:22px}
+.card-h{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.card-h h2{font-size:24px;color:var(--deep);white-space:nowrap}
+.card-h .grow{margin-left:auto}
+.pill{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;background:var(--mint);color:var(--forest);font-size:13px;font-weight:600}
+.small{font-size:14px;color:var(--muted)}
+.lead2{color:var(--muted);font-size:15px;margin:0 0 14px}
+
+/* ---------- get started ---------- */
+.check{background:linear-gradient(135deg,var(--deep),#12502a);border-color:var(--deep);color:#fff}
+.check h2{color:#fff}
+.check .pill{background:rgba(255,255,255,.14);color:#d9f0dd}
+.progress{height:8px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden;margin:2px 0 16px}
+.progress i{display:block;height:100%;background:var(--leaf);border-radius:99px;transition:width .5s}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.steps li{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.07);border-radius:16px;padding:12px 14px}
+.steps .dotn{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:800 14px var(--display);border:2px solid rgba(255,255,255,.35);color:#cfe9d4}
+.steps li.done .dotn{background:var(--leaf);border-color:var(--leaf);color:var(--deep)}
+.steps li.done .t{opacity:.72}
+.steps .t{flex:1;font-weight:600}
+.steps .t small{display:block;font-weight:400;color:#b9d8c2;font-size:13px}
+.steps button{background:var(--leaf);border-color:var(--leaf);color:var(--deep)}
+.steps button:hover{background:#3cc42a;border-color:#3cc42a}
+
+/* ---------- areas ---------- */
+.area-card{border:1px solid var(--line);border-radius:20px;padding:16px;background:#fff;transition:box-shadow .2s}
+.area-card+.area-card{margin-top:12px}
+.area-card:hover{box-shadow:0 10px 28px rgba(11,61,30,.08)}
+.ac-top{display:flex;align-items:flex-start;gap:12px}
+.ac-ico{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--mint);color:var(--forest)}
+.ac-ico svg{width:24px;height:24px}
+.ac-ico.warn{background:#ffe9d4;color:var(--fire)}
+.ac-ico.busy{background:var(--infobg);color:var(--info)}
+.ac-ico.cloud,.ac-ico.idle{background:#eef1ee;color:#5f6f64}
+.ac-ico.err{background:var(--errbg);color:var(--err)}
+.ac-main{flex:1;min-width:0}
+.ac-main h3{font-size:19px;color:var(--deep);overflow-wrap:anywhere}
+.ac-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13.5px;color:var(--muted);margin-top:6px}
+.tag{display:inline-block;padding:1px 9px;border-radius:999px;background:#eef3ec;color:var(--muted);font-size:12.5px;font-weight:600}
+.status{flex:none;display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:13px;font-weight:600;background:var(--mint);color:var(--forest);white-space:nowrap}
+.status.warn{background:#ffe9d4;color:#a64a00}
+.status.busy{background:var(--infobg);color:var(--info)}
+.status.cloud,.status.idle{background:#eef1ee;color:#5f6f64}
+.status.err{background:var(--errbg);color:var(--err)}
+.spin{width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rot .8s linear infinite;display:inline-block}
+@keyframes rot{to{transform:rotate(360deg)}}
+.ac-note{margin:10px 0 0;font-size:13.5px;color:var(--muted);line-height:1.45}
+.ac-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.ac-actions button.icon{padding:6px 11px}
+@media(max-width:520px){.ac-actions{gap:6px}.ac-actions button svg,.ac-actions .btn svg{display:none}.ac-actions button.icon svg{display:block}.ac-actions button,.ac-actions .btn{padding:6px 13px;font-size:14px}}
+.ac-actions button.armed{padding:6px 14px}
+
+
+.empty{text-align:center;padding:26px 12px 10px;color:var(--muted)}
+.empty svg{width:54px;height:54px;stroke:var(--leaf);fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;margin-bottom:8px}
+.empty b{display:block;font:800 20px var(--display);color:var(--deep);margin-bottom:4px}
+.empty p{margin:0 auto 16px;max-width:26em;font-size:15px}
+
+.sk{height:84px;border-radius:20px;background:linear-gradient(90deg,#eef4ea 25%,#f7fbf5 50%,#eef4ea 75%);background-size:200% 100%;animation:sh 1.3s infinite}
+.sk+.sk{margin-top:12px}
+@keyframes sh{to{background-position:-200% 0}}
+
+/* ---------- alerts ---------- */
+.alert-item{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.alert-item:first-child{border-top:0;padding-top:0}
+.ai-ico{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#ffe9d4;color:var(--fire)}
+.ai-ico.check{background:var(--mint);color:var(--forest)}
+.ai-ico svg{width:22px;height:22px}
+.ai-main{flex:1;min-width:0}
+.ai-main b{font-weight:600}
+.ai-meta{font-size:13.5px;color:var(--muted);margin-top:2px}
+.ap-badge{display:inline-block;font-size:12px;font-weight:600;padding:1px 9px;border-radius:999px;margin-right:6px;background:#ffe9d4;color:#a64a00}
+.ap-badge.check{background:var(--mint);color:var(--forest)}
+.ap-badge.alert{background:#ffe9d4;color:#a64a00}
+.prot{display:inline-block;background:var(--warnbg);color:var(--warn);font-weight:600;padding:2px 10px;border-radius:10px;font-size:13px}
+.area{border-top:1px solid var(--line);padding:12px 0}
+.area:first-child{border-top:0}
+
+/* ---------- add area ---------- */
+.seg{display:flex;gap:4px;background:var(--mint);border-radius:999px;padding:4px;margin-bottom:12px}
+.seg label{flex:1;position:relative;text-align:center;padding:9px 6px;border-radius:999px;font-weight:600;font-size:14px;cursor:pointer;color:var(--muted);line-height:1.2;transition:background .15s,color .15s}
+.seg label input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg label.on{background:#fff;color:var(--forest);box-shadow:0 2px 8px rgba(11,61,30,.12)}
+.seg label:focus-within{outline:3px solid var(--leaf);outline-offset:1px}
+input,select{width:100%;padding:12px 14px;margin:6px 0 10px;border:1.5px solid var(--line);border-radius:14px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
+input:focus,select:focus{outline:none;border-color:var(--leaf);box-shadow:0 0 0 4px rgba(47,178,31,.16)}
+input::placeholder{color:#8aa093}
+input[type=range]{padding:0;border:0;height:34px;accent-color:var(--forest);margin:2px 0 6px;box-shadow:none}
+select{width:auto;min-width:120px;margin:4px 4px 4px 0;padding:10px 12px}
+label.fl{display:block;font-weight:600;font-size:14px;margin-top:6px}
+#map,#lossMap{height:300px;border:1px solid var(--line);border-radius:18px;margin:8px 0;z-index:0}
+#lossMap{height:340px}
+.reserve-list{max-height:280px;overflow:auto;border:1.5px solid var(--line);border-radius:16px;margin:6px 0 10px;background:#fff}
+.reserve{padding:11px 14px;border-bottom:1px solid var(--line);cursor:pointer;transition:background .12s}
+.reserve:hover{background:var(--paper)}
+.reserve:last-child{border-bottom:0}
+.reserve.sel{background:var(--mint);box-shadow:inset 4px 0 0 var(--leaf)}
+.reserve.off{opacity:.55;cursor:not-allowed}
+.msg{font-size:14px;font-weight:600;margin:10px 0 0;padding:0}
+.msg:empty{display:none}
+.msg.ok{color:#116b27;background:var(--mint);padding:9px 13px;border-radius:12px}
+.msg.err{color:var(--err);background:var(--errbg);padding:9px 13px;border-radius:12px}
+.tgstate{display:flex;align-items:center;gap:12px;padding:14px;border-radius:18px;background:var(--warnbg);color:var(--warn);font-weight:600;margin-bottom:14px}
+.tgstate svg{width:26px;height:26px;flex:none}
+.tgstate.on{background:var(--mint);color:#116b27}
+details{border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:0 0 12px;background:var(--paper)}
+details summary{cursor:pointer;font-weight:600;color:var(--forest)}
+details ol{margin:10px 0 0;padding-left:20px;font-size:14.5px;line-height:1.55;color:var(--muted)}
+details ol b{color:var(--ink)}
+
+/* ---------- detail panels (history, loss map, alert page) ---------- */
+table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}
+th,td{border-bottom:1px solid var(--line);padding:8px 4px;text-align:left}
+th{font-weight:600;color:var(--muted);font-size:13px}
+ol{padding-left:20px;font-size:14px;line-height:1.5}
+canvas{max-width:100%}
+.dot{display:inline-block;width:14px;height:14px;border:2px solid #fff;box-shadow:0 0 0 1.5px #b9cdb9;border-radius:50%;margin-right:6px;vertical-align:middle}
+.legend span{display:inline-block;margin:0 12px 6px 0;font-size:13.5px;font-weight:600}
+.ap-img{display:block;width:100%;height:auto;border-radius:16px;border:1px solid var(--line);background:#eee}
+.ap-list{margin:6px 0 10px;padding-left:18px}
+.hc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px}
+.hc-kicker{font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--forest)}
+.hc-title{font:800 28px/1.1 var(--display);letter-spacing:-.02em;color:var(--deep);margin-top:4px}
+.hc-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.hc-tile{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:12px}
+.hc-tile span{display:block;font-size:12.5px;color:var(--muted)}
+.hc-tile b{display:block;font:800 24px var(--display);letter-spacing:-.02em;color:var(--deep);margin-top:2px}
+.hc-tile b.loss{color:#c24a1a}
+.hc-note{background:var(--mint);border-radius:18px;padding:14px 16px;margin:14px 0}
+.hc-note h3{margin:0 0 6px;font:800 16px var(--display);color:var(--forest);display:flex;align-items:center;gap:6px}
+.hc-note p{margin:0 0 8px;font-size:15.5px;line-height:1.55;color:var(--ink)}
+.hc-note small{font-size:12.5px;color:var(--muted)}
+.hc-chart{background:#fff;border:1px solid var(--line);border-radius:18px;padding:12px 10px 10px;margin:14px 0}
+.hc-chart svg{display:block;width:100%;height:auto;font-family:inherit}
+.hc-cap{font-size:13.5px;font-weight:600;color:var(--deep);margin:4px 4px 2px}
+.hc-cap.second{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.hc-src{font-size:12.5px;color:var(--muted);text-align:center;margin-top:6px}
+button.hc-solid{background:var(--forest);border-color:var(--forest);color:#fff}
+button.hc-outline{background:transparent;color:var(--forest);border-color:var(--line)}
+button.hc-outline:hover{background:var(--mint)}
+#cmpBox{margin-top:10px}
+.hc-actions{display:flex;gap:8px;flex-wrap:wrap}
+.hc-actions button{flex:1;min-width:140px}
+.panel-anchor{scroll-margin-top:84px}
+
+/* ---------- map popups (Leaflet) ---------- */
+.leaflet-container{font-family:var(--body)}
+.leaflet-popup-content-wrapper{border-radius:16px;box-shadow:0 12px 30px rgba(11,61,30,.2);color:var(--ink)}
+.leaflet-popup-content{margin:12px 14px;font-size:14px;line-height:1.45}
+.leaflet-bar{border:0!important;box-shadow:0 4px 14px rgba(11,61,30,.18)!important;border-radius:12px!important;overflow:hidden}
+.leaflet-bar a{border-radius:0!important}
+
+/* ---------- toast + footer ---------- */
+.toasts{position:fixed;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom));z-index:60;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;padding:0 16px}
+.toast{pointer-events:auto;max-width:440px;background:var(--deep);color:#fff;padding:12px 18px;border-radius:16px;box-shadow:0 14px 34px rgba(0,0,0,.25);font-weight:600;font-size:14.5px;animation:up .25s ease}
+.toast.err{background:var(--err)}
+@keyframes up{from{opacity:0;transform:translateY(10px)}}
+footer{border-top:1px solid var(--line);padding:22px 0 34px;color:var(--muted);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between}
+footer a{color:var(--forest);font-weight:600;text-decoration:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Forestly home"><img src="/logo.png" alt="Forestly. Detect. Alert. Protect." width="134" height="38"></a>
+    <nav class="links" aria-label="Main">
+      <a class="on" href="app.html" aria-current="page">Dashboard</a>
+      <a href="map.html">Map</a>
+      <a href="/">Home</a>
+    </nav>
+    <div class="right">
+      <span class="who" id="whoEmail"></span><span class="avatar" id="avatar" aria-hidden="true"></span>
+      <a class="btn alt" href="map.html" id="mapBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg>Map</a>
+      <button id="logoutBtn" class="ghost hidden" onclick="signOut()">Sign out</button>
+    </div>
+  </div>
+</header>
+
+<main>
+<div class="wrap">
+<section id="appView" class="hidden">
+
+  <div class="welcome">
+    <div>
+      <div class="eyebrow">Dashboard</div>
+      <h1>Your forests</h1>
+      <p id="welcomeSub">Watch forest reserves and community land, and get an alert when trees disappear.</p>
+    </div>
+    <div class="stats" id="stats">
+      <button type="button" class="stat" onclick="jump('areasCard')"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l5 7h-3l4 6H6l4-6H7z"/><path d="M12 16v5"/></svg><b id="stAreas">–</b><span>Areas watched</span></button>
+      <button type="button" class="stat" onclick="jump('alertsCard')"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/></svg><b id="stAlerts">–</b><span>Alerts saved</span></button>
+      <button type="button" class="stat" id="stTgBox" onclick="jump('tgCard')"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4L3 11l6 2 2 6 3-4 5 3z"/></svg><b id="stTg">–</b><span>Telegram</span></button>
+    </div>
+  </div>
+
+  <section id="checklist" class="card check hidden" style="margin-bottom:20px">
+    <div class="card-h"><h2>Get started</h2><span class="pill grow" id="ckCount">0 of 3</span></div>
+    <div class="progress"><i id="ckBar" style="width:0"></i></div>
+    <ol class="steps" id="ckSteps"></ol>
+  </section>
+
+  <div class="layout">
+    <div class="col main">
+
+      <div class="card o1" id="areasCard">
+        <div class="card-h"><h2>Your areas</h2><span class="pill" id="areaCount"></span>
+          <button class="sm grow" type="button" onclick="jump('addCard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add area</button></div>
+        <div id="areas"><div class="sk"></div><div class="sk"></div></div>
+      </div>
+
+      <div style="display:contents">
+        <div id="lossCard" class="card hidden panel-anchor o2">
+          <div class="hc-top">
+            <div><div class="hc-kicker">Loss map</div><div class="hc-title" id="lossTitle">Detected loss</div></div>
+            <button class="alt sm" onclick="closeLoss()">Close</button>
+          </div>
+          <div id="lossInfo" class="small"></div>
+          <div id="lossMap"></div>
+          <div class="legend" id="lossLegend"></div>
+          <div id="patchList"></div>
+          <div id="lossMsg" class="msg"></div>
+        </div>
+
+        <div id="histCard" class="card hidden panel-anchor o2">
+          <div class="hc-top">
+            <div><div class="hc-kicker">Forest cover history</div><div class="hc-title" id="histTitle"></div></div>
+            <button class="alt sm" onclick="closeHistory()">Close</button>
+          </div>
+          <div id="histStatus" class="small"></div>
+          <div id="histMsg" class="msg"></div>
+          <div id="histBody" class="hidden">
+            <div class="hc-tiles">
+              <div class="hc-tile"><span id="tileL1"></span><b id="tileV1"></b></div>
+              <div class="hc-tile"><span id="tileL2"></span><b id="tileV2"></b></div>
+              <div class="hc-tile"><span>Biggest drop</span><b id="tileV3"></b></div>
+            </div>
+            <div id="histNote" class="hc-note hidden">
+              <h3><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0f5a2a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/></svg>What this means</h3>
+              <p id="histSummary"></p>
+              <small id="histLabel"></small>
+            </div>
+            <div class="hc-chart">
+              <div class="hc-cap">Forest remaining</div>
+              <div id="histChart"></div>
+              <div class="hc-cap second">Forest lost each year</div>
+              <div id="histBars"></div>
+              <div class="hc-src">Source: Hansen Global Forest Change, tree cover of 30% or more.</div>
+            </div>
+          </div>
+          <div class="hc-actions">
+            <button class="hc-solid" onclick="runHistory()">Refresh analysis</button>
+            <button class="hc-outline" id="cmpBtn" onclick="toggleCompare()">Compare two years</button>
+          </div>
+          <div id="cmpBox" class="hidden">
+            From <select id="yFrom" onchange="renderCompare()"></select>
+            to <select id="yTo" onchange="renderCompare()"></select>
+            <div id="cmpTable"></div>
+          </div>
+          <div class="small" style="margin-top:12px">
+            Hansen counts plantations as forest and does not add regrowth back. For a boundary or protected area only the land inside the outline is counted; for a pin it is the whole square around it.
+          </div>
+        </div>
+
+        <div id="alertPage" class="card hidden panel-anchor o2">
+          <div class="hc-top">
+            <div><div class="hc-kicker" id="apKicker"></div><div class="hc-title" id="apTitle"></div></div>
+            <button class="alt sm" onclick="closeAlertPage()">Close</button>
+          </div>
+          <div id="apMeta" class="small"></div>
+          <div id="apMsg" class="msg"></div>
+          <div id="apBody" class="hidden">
+            <div style="margin:14px 0 6px"><img id="apImg" class="ap-img" alt="Before and after satellite pictures"></div>
+            <div class="small" id="apCaption"></div>
+            <div class="hc-tiles">
+              <div class="hc-tile"><span>Possible loss</span><b id="apLoss"></b></div>
+              <div class="hc-tile"><span>Most likely</span><b id="apCause" style="font-size:17px"></b></div>
+              <div class="hc-tile"><span>Confidence</span><b id="apConf" style="font-size:17px"></b></div>
+            </div>
+            <div id="apProt" class="small prot hidden"></div>
+            <div id="apDetails" class="hc-note hidden">
+              <h3>Details</h3>
+              <ul class="ap-list" id="apBreakdown"></ul>
+              <p id="apWhy"></p>
+              <p id="apAi"></p>
+              <small id="apNote"></small>
+            </div>
+            <a id="apMap" target="_blank" rel="noopener" class="btn alt">Open on map</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="card o4" id="alertsCard">
+        <div class="card-h"><h2>Alerts</h2></div>
+        <div id="alerts"><div class="sk"></div></div>
+      </div>
+    </div>
+
+    <div class="col side">
+      <div class="card o3" id="addCard">
+        <div class="card-h"><h2>Add an area</h2></div>
+        <div class="seg" id="modeSeg">
+          <label class="on"><input type="radio" name="mode" value="reserve" checked onchange="setMode()">Protected area</label>
+          <label><input type="radio" name="mode" value="polygon" onchange="setMode()">Draw boundary</label>
+          <label><input type="radio" name="mode" value="circle" onchange="setMode()">Pin and radius</label>
+        </div>
+        <p id="modeHelp" class="lead2">Search for a forest reserve or protected area and tap it. Maximum 3 areas.</p>
+        <div id="reserveControls">
+          <input id="reserveSearch" placeholder="Search by name or state" oninput="renderReserves()" autocomplete="off" aria-label="Search protected areas">
+          <select id="reserveType" onchange="renderReserves()" aria-label="Type of protected area">
+            <option value="">All types</option><option value="national park">National parks</option>
+            <option value="forest reserve">Forest reserves</option><option value="game reserve">Game reserves</option>
+            <option value="other">Other</option>
+          </select>
+          <div id="reserveList" class="reserve-list"></div>
+          <div id="reserveInfo" class="small"></div>
+        </div>
+        <div id="map"></div>
+        <div id="circleControls" class="hidden">
+          <label class="fl" for="radius">Radius: <span id="radiusLabel">5</span> km</label>
+          <input id="radius" type="range" min="0.5" max="50" step="0.5" value="5" oninput="radiusChanged()">
+          <div class="small">Areas over 5 km use coarser satellite pixels, so small clearings can be missed.</div>
+        </div>
+        <div id="polyControls" class="hidden">
+          <div id="polyInfo" class="small" style="margin-bottom:8px">No corners yet.</div>
+          <button class="alt sm" onclick="undoPoint()">Undo last corner</button>
+          <button class="ghost sm" onclick="clearPoly()">Clear</button>
+        </div>
+        <label class="fl" for="areaName" style="margin-top:12px">Name this area</label>
+        <input id="areaName" placeholder="e.g. Omo Forest edge" maxlength="60">
+        <button onclick="saveArea()" style="width:100%">Save area</button>
+        <div id="areaMsg" class="msg"></div>
+      </div>
+
+      <div class="card o5" id="tgCard">
+        <div class="card-h"><h2>Telegram alerts</h2></div>
+        <div id="tgBanner" class="tgstate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4L3 11l6 2 2 6 3-4 5 3z"/></svg><span id="tgState">Checking...</span></div>
+        <details id="tgHelp" open>
+          <summary>How to connect a bot</summary>
+          <ol>
+            <li>In Telegram, open <b>@BotFather</b>, send <b>/newbot</b>, and copy the token it gives you.</li>
+            <li>Open your new bot and press <b>Start</b> (send it any message).</li>
+            <li>Paste the token below and press Connect.</li>
+          </ol>
+        </details>
+        <div id="tgForm">
+          <input id="tgToken" type="password" placeholder="Bot token" autocomplete="off" aria-label="Telegram bot token">
+          <button onclick="connectTelegram()" style="width:100%">Connect Telegram</button>
+        </div>
+        <button id="tgDisc" class="danger sm hidden" style="margin-top:12px" onclick="disconnectTelegram()">Disconnect and delete token</button>
+        <div id="tgMsg" class="msg"></div>
+      </div>
+    </div>
+  </div>
+
+</section>
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Forestly · Detect. Alert. Protect.</span>
+    <span><a href="/">Home</a> &nbsp;·&nbsp; <a href="map.html">Map</a> &nbsp;·&nbsp; Estimates from satellite data. Please verify on the ground.</span>
+  </div>
+</footer>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+let db, map, marker, rect, picked = null, currentUser = null, pollTimer = null;
+let mode = 'circle', drawPts = [], drawGroup = null;
+let histArea = null, histRows = [], histFacts = null, histTimer = null;
+let lossMap = null, lossGroup = null, lossArea = null, lossData = [];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let userEmail = '';
+const S = { areas: null, alerts: null, tg: null };
+const MAX_AREAS = 3;
+const IC = {
+  check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
+  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  cloud: '<path d="M7 18a4 4 0 010-8 5.5 5.5 0 0110.6 1.5A3.3 3.3 0 0117 18z"/>',
+  tree: '<path d="M12 3l5 7h-3l4 6H6l4-6H7z"/><path d="M12 16v5"/>',
+  map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  loss: '<path d="M4 6l6 6 4-4 6 6"/><path d="M20 10v4h-4"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>' };
+const ic = (n, s = 20) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+
+function toast(text, ok = true) {
+  const t = document.createElement('div'); t.className = 'toast' + (ok ? '' : ' err'); t.textContent = text;
+  $('toasts').appendChild(t); setTimeout(() => t.remove(), 3800);
+}
+function parseTs(v) {                       // dates from the database, in a form every browser reads
+  if (!v) return null;
+  let s = String(v).trim().replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/([+-]\d\d)$/, '$1:00');
+  const d = new Date(s); return isNaN(d) ? null : d;
+}
+function ago(v) {
+  const d = v instanceof Date ? v : parseTs(v); if (!d) return 'never';
+  const s = Math.max(0, (Date.now() - d.getTime()) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  if (s < 86400) { const h = Math.floor(s / 3600); return h + (h === 1 ? ' hour ago' : ' hours ago'); }
+  const days = Math.floor(s / 86400);
+  if (days < 7) return days + (days === 1 ? ' day ago' : ' days ago');
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+function jump(id) { const e = $(id); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+function armConfirm(btn, armedLabel, action) {          // press twice to confirm, instead of a pop-up
+  const label = btn.innerHTML;
+  btn.onclick = async () => {
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed'); btn.textContent = armedLabel;
+      setTimeout(() => { if (btn.isConnected && btn.classList.contains('armed')) { btn.classList.remove('armed'); btn.innerHTML = label; } }, 4000);
+      return;
+    }
+    btn.disabled = true;
+    try { await action(); } finally { btn.disabled = false; btn.classList.remove('armed'); btn.innerHTML = label; }
+  };
+}
+function statusInfo(st) {
+  const s = (st || '').trim(), ha = (s.match(/([\d.]+) ha/) || [])[1];
+  if (!s) return { cls: 'idle', label: 'Not checked yet', icon: 'clock' };
+  if (/^checking/i.test(s)) return { cls: 'busy', label: 'Checking', icon: 'clock', spin: true };
+  if (/failed|error/i.test(s)) return { cls: 'err', label: 'Problem', icon: 'warn' };
+  if (/cloud|no clear/i.test(s)) return { cls: 'cloud', label: 'Cloudy', icon: 'cloud' };
+  if (/^alert/i.test(s)) return { cls: 'warn', label: 'Alert sent', icon: 'warn' };
+  if (/possible loss/i.test(s) && !/^manual/i.test(s)) return { cls: 'warn', label: 'Possible loss', icon: 'warn' };
+  if (/^manual/i.test(s)) return ha && parseFloat(ha) >= 0.5 ? { cls: 'warn', label: 'Loss found', icon: 'warn' } : { cls: 'ok', label: 'All clear', icon: 'check' };
+  if (/no new imagery/i.test(s)) return { cls: 'ok', label: 'Up to date', icon: 'check' };
+  if (/^ok|no significant/i.test(s)) return { cls: 'ok', label: 'All clear', icon: 'check' };
+  return { cls: 'idle', label: 'Waiting', icon: 'clock' };
+}
+function renderOverview() {
+  const n = S.areas ? S.areas.length : null;
+  $('stAreas').textContent = n == null ? '–' : `${n}/${MAX_AREAS}`;
+  $('stAlerts').textContent = S.alerts == null ? '–' : S.alerts;
+  $('stTg').textContent = S.tg == null ? '–' : (S.tg ? 'Connected' : 'Off');
+  $('stTgBox').classList.toggle('good', S.tg === true); $('stTgBox').classList.toggle('warn', S.tg === false);
+  $('areaCount').textContent = n == null ? '' : `${n} of ${MAX_AREAS}`;
+  $('welcomeSub').textContent = n == null ? 'Loading your areas...' : n === 0
+    ? 'Pick a forest reserve or draw your own boundary, and Forestly will watch it from space.'
+    : `Forestly is watching ${n} ${n === 1 ? 'area' : 'areas'} for you${S.alerts ? ` and has saved ${S.alerts} ${S.alerts === 1 ? 'alert' : 'alerts'}` : ''}.`;
+  if (n == null || S.tg == null) return;
+  const checked = S.areas.some(a => a.last_checked);
+  const steps = [
+    { done: S.tg, t: 'Connect Telegram', s: 'So alerts reach your phone', b: 'Connect', go: () => { jump('tgCard'); setTimeout(() => $('tgToken').focus({ preventScroll: true }), 500); } },
+    { done: n > 0, t: 'Add an area to watch', s: 'A reserve, a boundary or a pin', b: 'Add area', go: () => jump('addCard') },
+    { done: checked, t: 'Run your first check', s: 'Press Check now on an area', b: 'See areas', go: () => jump('areasCard') } ];
+  const done = steps.filter(x => x.done).length;
+  $('checklist').classList.toggle('hidden', done === 3);
+  $('ckCount').textContent = `${done} of 3`; $('ckBar').style.width = (done / 3 * 100) + '%';
+  const ol = $('ckSteps'); ol.innerHTML = '';
+  steps.forEach((x, i) => {
+    const li = document.createElement('li'); li.className = x.done ? 'done' : '';
+    li.innerHTML = `<span class="dotn">${x.done ? '&#10003;' : i + 1}</span><span class="t">${esc(x.t)}<small>${esc(x.s)}</small></span>`;
+    if (!x.done) { const b = document.createElement('button'); b.className = 'sm'; b.textContent = x.b; b.onclick = x.go; li.appendChild(b); }
+    ol.appendChild(li);
+  });
+}
+const EMPTY_AREAS = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M12 3l5 7h-3l4 6H6l4-6H7z"/><path d="M12 16v5"/></svg><b>No areas yet</b><p>Add a forest reserve or draw your own boundary. Forestly checks it against new satellite images.</p><button type="button" onclick="jump('addCard')">Add your first area</button></div>`;
+const EMPTY_ALERTS = `<div class="empty"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/></svg><b>No alerts yet</b><p>When a check finds forest loss, it shows up here with a before and after picture, and goes to Telegram.</p></div>`;
+function say(id, text, ok) { const e = $(id); e.textContent = text; e.className = 'msg ' + (ok ? 'ok' : 'err'); }
+
+const CAUSE_COLOR = { farming: '#ffb000', logging_or_road: '#a66cff', mining: '#9aa0a6', fire: '#ff3b30',
+  settlement_or_infrastructure: '#3d8bff', unclear: '#ffffff' };
+const CAUSE_LABEL = { farming: 'Farming', logging_or_road: 'Logging or track', mining: 'Mining',
+  fire: 'Fire', settlement_or_infrastructure: 'Settlement or infrastructure', unclear: 'Unclear' };
+
+async function api(path, opts = {}) {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) throw new Error('Please sign in');
+  const r = await fetch(path, { ...opts, headers: {
+    'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail
+    : 'Please check what you entered (the place must be inside Nigeria).');
+  return j;
+}
+
+async function boot() {
+  const cfg = await (await fetch('/api/config')).json();
+  db = supabase.createClient(cfg.url, cfg.anon);
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) { location.replace('login.html'); return; }
+  currentUser = session.user.id; userEmail = session.user.email || ''; showApp();
+  db.auth.onAuthStateChange((_event, s) => {
+    if (!s) location.replace('login.html');                 // signed out, here or in another tab
+    else if (currentUser !== s.user.id) { currentUser = s.user.id; userEmail = s.user.email || ''; showApp(); }
+  });
+}
+
+function showApp() {
+  $('appView').classList.remove('hidden');
+  $('logoutBtn').classList.remove('hidden');
+  $('whoEmail').textContent = userEmail; $('avatar').textContent = (userEmail || '?').charAt(0);
+  armConfirm($('tgDisc'), 'Tap again to delete token', disconnectTelegram);
+  initMap(); setMode(); loadTelegram(); loadAreas(); loadAlerts();
+}
+
+async function signOut() { reserves = null; await db.auth.signOut(); location.replace('login.html'); }
+
+// ---------- Map for picking a place ----------
+function boxBounds(lat, lng, r) {
+  const dlat = r / 111, dlng = r / (111 * Math.cos(lat * Math.PI / 180));
+  return [[lat - dlat, lng - dlng], [lat + dlat, lng + dlng]];
+}
+function initMap() {
+  if (map) { setTimeout(() => map.invalidateSize(), 100); return; }
+  map = L.map('map').setView([9.08, 8.68], 6);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+  drawGroup = L.layerGroup().addTo(map);
+  map.on('click', e => {
+    if (mode === 'polygon') { if (drawPts.length < 200) drawPts.push([e.latlng.lat, e.latlng.lng]); drawPoly(); }
+    else if (mode === 'circle') { picked = { lat: e.latlng.lat, lng: e.latlng.lng }; drawPick(); }
+  });
+}
+function setMode() {
+  mode = document.querySelector('input[name=mode]:checked').value;
+  document.querySelectorAll('#modeSeg label').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+  $('circleControls').classList.toggle('hidden', mode !== 'circle');
+  $('polyControls').classList.toggle('hidden', mode !== 'polygon');
+  $('reserveControls').classList.toggle('hidden', mode !== 'reserve');
+  $('modeHelp').textContent = mode === 'polygon'
+    ? 'Tap the map to add corners around the area, at least 3. The shape must not cross itself.'
+    : mode === 'reserve'
+    ? 'Search for a forest reserve or protected area and tap it. Maximum 3 areas.'
+    : 'Tap the map to drop a pin, then choose how far to watch around it.';
+  picked = null; drawPts = []; reservePick = null; drawGroup.clearLayers();
+  $('reserveInfo').textContent = '';
+  if (mode === 'reserve') loadReserves();
+  if (marker) { map.removeLayer(marker); marker = null; }
+  if (rect) { map.removeLayer(rect); rect = null; }
+  polyInfo();
+  setTimeout(() => map.invalidateSize(), 60);
+}
+// ---------- Protected areas picked by name ----------
+let reserves = null, reservePick = null;
+async function loadReserves() {
+  if (reserves && reserves.length) { renderReserves(); return; }
+  $('reserveList').textContent = 'Loading...';
+  try { reserves = await api('/api/reserves?v=2'); renderReserves(); }
+  catch (e) { $('reserveList').textContent = e.message; }
+}
+function renderReserves() {
+  const list = $('reserveList');
+  if (!reserves) return;
+  if (!reserves.length) { list.innerHTML = '<div class="reserve off">No protected areas loaded yet.</div>'; return; }
+  const q = $('reserveSearch').value.trim().toLowerCase(), t = $('reserveType').value;
+  const main = ['national park', 'forest reserve', 'game reserve'];
+  const rows = reserves.filter(r => {
+    const dz = (r.designation || '').toLowerCase();
+    if (t === 'other' ? main.some(k => dz.includes(k)) : (t && !dz.includes(t))) return false;
+    return !q || (r.name + ' ' + (r.state || '')).toLowerCase().includes(q);
+  });
+  list.innerHTML = '';
+  if (!rows.length) { list.innerHTML = '<div class="reserve off">Nothing matches. Try a shorter name.</div>'; return; }
+  rows.slice(0, 60).forEach(r => {
+    const d = document.createElement('div');
+    d.className = 'reserve' + (r.available ? '' : ' off') + (reservePick && reservePick.id === r.id ? ' sel' : '');
+    d.innerHTML = `<b>${esc(r.name)}</b><br><span class="small">${esc([r.designation, r.state, r.area_km2 ? Math.round(r.area_km2).toLocaleString('en') + ' km²' : ''].filter(Boolean).join(' · '))}`
+      + (r.available ? '' : '<br>Too large to watch as one area (over 100 km across). Draw a section instead.') + '</span>';
+    if (r.available) d.onclick = () => pickReserve(r.id);
+    list.appendChild(d);
+  });
+  if (rows.length > 60) {
+    const more = document.createElement('div'); more.className = 'reserve off';
+    more.textContent = `${rows.length - 60} more. Keep typing to narrow the list.`; list.appendChild(more);
+  }
+}
+async function pickReserve(id) {
+  try {
+    const r = await api('/api/reserves/' + encodeURIComponent(id));
+    reservePick = r;
+    $('areaName').value = r.name.slice(0, 60);
+    drawGroup.clearLayers();
+    const poly = L.polygon(r.polygon.map(p => [p[1], p[0]]), { color: '#00843d', weight: 3, fillOpacity: 0.15 }).addTo(drawGroup);
+    map.fitBounds(poly.getBounds());
+    $('reserveInfo').textContent = `Selected: ${r.name}. Tap Save area to watch it.`;
+    renderReserves();
+  } catch (e) { say('areaMsg', e.message, false); }
+}
+
+function drawPick() {
+  if (!picked) return;
+  const r = parseFloat($('radius').value);
+  if (marker) map.removeLayer(marker); if (rect) map.removeLayer(rect);
+  marker = L.marker([picked.lat, picked.lng]).addTo(map);
+  rect = L.rectangle(boxBounds(picked.lat, picked.lng, r), { color: '#00843d', weight: 3 }).addTo(map);
+}
+function radiusChanged() { $('radiusLabel').textContent = $('radius').value; drawPick(); }
+
+function polyAreaKm2(pts) {
+  if (pts.length < 3) return 0;
+  const lat0 = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+  const kx = 111.32 * Math.cos(lat0 * Math.PI / 180), ky = 110.57;
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    s += (a[1] * kx) * (b[0] * ky) - (b[1] * kx) * (a[0] * ky);
+  }
+  return Math.abs(s) / 2;
+}
+function polyInfo() {
+  $('polyInfo').textContent = drawPts.length
+    ? `${drawPts.length} corner(s)` + (drawPts.length >= 3 ? `, about ${polyAreaKm2(drawPts).toFixed(2)} km²` : '')
+    : 'No corners yet.';
+}
+function drawPoly() {
+  drawGroup.clearLayers();
+  if (drawPts.length >= 3) L.polygon(drawPts, { color: '#00843d', weight: 3 }).addTo(drawGroup);
+  else if (drawPts.length === 2) L.polyline(drawPts, { color: '#00843d', weight: 3 }).addTo(drawGroup);
+  drawPts.forEach(p => L.circleMarker(p, { radius: 6, color: '#111', weight: 2, fillColor: '#ffd400', fillOpacity: 1 }).addTo(drawGroup));
+  polyInfo();
+}
+function undoPoint() { drawPts.pop(); drawPoly(); }
+function clearPoly() { drawPts = []; drawPoly(); }
+
+async function saveArea() {
+  const name = $('areaName').value.trim();
+  if (!name) return say('areaMsg', 'Give the area a name', false);
+  let body;
+  if (mode === 'polygon') {
+    if (drawPts.length < 3) return say('areaMsg', 'Add at least 3 corners on the map first', false);
+    body = { name, polygon: drawPts.map(p => [p[1], p[0]]) };
+  } else if (mode === 'reserve') {
+    if (!reservePick) return say('areaMsg', 'Pick a protected area from the list first', false);
+    body = { name, reserve_id: reservePick.id };
+  } else {
+    if (!picked) return say('areaMsg', 'Tap the map to choose a location first', false);
+    body = { name, lat: picked.lat, lng: picked.lng, radius_km: parseFloat($('radius').value) };
+  }
+  try {
+    await api('/api/areas', { method: 'POST', body: JSON.stringify(body) });
+    say('areaMsg', '', true); toast('Area saved. Press Check now to test it.');
+    $('areaName').value = ''; if (mode === 'polygon') clearPoly();
+    if (mode === 'reserve') { reservePick = null; drawGroup.clearLayers(); $('reserveInfo').textContent = ''; renderReserves(); }
+    loadAreas();
+  } catch (e) { say('areaMsg', e.message, false); }
+}
+
+async function loadAreas() {
+  try {
+    const areas = await api('/api/areas'); S.areas = areas;
+    const box = $('areas');
+    if (!areas.length) { box.innerHTML = EMPTY_AREAS; renderOverview(); return; }
+    box.innerHTML = '';
+    let busy = false;
+    areas.forEach(a => {
+      const st = statusInfo(a.status); if (st.spin) busy = true;
+      const when = parseTs(a.last_checked);
+      const el = document.createElement('article'); el.className = 'area-card';
+      el.innerHTML = `<div class="ac-top"><div class="ac-ico ${st.cls}">${ic(st.icon, 24)}</div>
+        <div class="ac-main"><h3>${esc(a.name)}</h3><div class="ac-meta">
+        <span class="status ${st.cls}">${st.spin ? '<i class="spin"></i>' : ''}${esc(st.label)}</span>
+        <span class="tag">${a.polygon ? 'Boundary' : 'Pin · ' + esc(a.radius_km) + ' km'}</span>
+        <span title="${when ? esc(when.toLocaleString()) : ''}">Checked ${esc(ago(when))}</span></div></div></div>
+        ${a.status ? `<p class="ac-note">${esc(a.status)}</p>` : ''}<div class="ac-actions"></div>`;
+      const act = el.querySelector('.ac-actions');
+      const mk = (cls, icon, label, fn) => { const b = document.createElement('button'); b.className = cls; b.innerHTML = ic(icon, 17) + esc(label); b.onclick = fn; act.appendChild(b); return b; };
+      mk('sm', 'check', 'Check now', async ev => {
+        const b = ev.currentTarget; b.disabled = true;
+        try { await api(`/api/areas/${a.id}/check`, { method: 'POST' }); toast('Check started. It takes a minute or two.'); loadAreas(); }
+        catch (e) { toast(e.message, false); b.disabled = false; }
+      });
+      const mp = document.createElement('a'); mp.className = 'btn alt sm'; mp.href = 'map.html?area=' + encodeURIComponent(a.id); mp.innerHTML = ic('map', 17) + 'Map'; act.appendChild(mp);
+      mk('alt sm', 'loss', 'Loss map', () => openLoss(a));
+      mk('alt sm', 'chart', 'History', () => openHistory(a));
+      const del = mk('danger sm icon', 'trash', '', null); del.title = 'Delete this area'; del.setAttribute('aria-label', 'Delete ' + a.name);
+      armConfirm(del, 'Tap again to delete', async () => {
+        try {
+          await api(`/api/areas/${a.id}`, { method: 'DELETE' });
+          if (histArea && histArea.id === a.id) closeHistory();
+          if (lossArea && lossArea.id === a.id) closeLoss();
+          toast('Area deleted.'); loadAreas(); loadAlerts();
+        } catch (e) { toast(e.message, false); }
+      });
+      box.appendChild(el);
+    });
+    renderOverview();
+    clearInterval(pollTimer);
+    if (busy) pollTimer = setInterval(loadAreas, 10000);
+  } catch (e) { $('areas').textContent = e.message; }
+}
+
+async function loadAlerts() {
+  try {
+    const [pages, old] = await Promise.all([api('/api/alert-pages'), api('/api/alerts')]);
+    // an older alert row is hidden when a saved page already covers it (same area, within 10 minutes)
+    const covered = o => pages.some(p => p.area_id === o.area_id && p.kind === 'alert'
+      && Math.abs(parseTs(p.detected_at) - parseTs(o.detected_at)) < 600000);
+    const rows = [];
+    pages.forEach(p => rows.push({ t: parseTs(p.detected_at), page: p }));
+    old.filter(o => !covered(o)).forEach(o => rows.push({ t: parseTs(o.detected_at), old: o }));
+    rows.sort((x, y) => (y.t || 0) - (x.t || 0));
+    S.alerts = rows.length; renderOverview();
+    const box = $('alerts'); box.innerHTML = '';
+    if (!rows.length) { box.innerHTML = EMPTY_ALERTS; return; }
+    rows.forEach(r => {
+      const x = r.page || r.old, isCheck = r.page && r.page.kind === 'check';
+      const cause = r.page ? r.page.top : r.old.cause;
+      const el = document.createElement('div'); el.className = 'alert-item';
+      el.innerHTML = `<div class="ai-ico ${isCheck ? 'check' : ''}">${ic(isCheck ? 'check' : 'warn', 22)}</div>
+        <div class="ai-main"><div>${r.page ? `<span class="ap-badge ${esc(r.page.kind)}">${isCheck ? 'Manual check' : 'Alert'}</span>` : ''}<b>${esc(x.area_name)}</b> · about ${Number(x.loss_ha).toFixed(1)} ha</div>
+        <div class="ai-meta" title="${r.t ? esc(r.t.toLocaleString()) : ''}">${esc(ago(r.t))} · ${x.sent ? 'sent to Telegram' : 'not delivered'}${cause ? ' · Likely cause: ' + esc(cause) : ''}</div>
+        ${!r.page && r.old.protected_area ? '<div style="margin-top:6px"><span class="prot">Protected area: ' + esc(r.old.protected_area) + '</span></div>' : ''}</div>`;
+      if (r.page) {
+        const b = document.createElement('button'); b.className = 'alt sm';
+        b.textContent = r.page.has_image ? 'View picture' : 'View details';
+        b.onclick = () => openAlertPage(r.page.id);
+        el.appendChild(b);
+      }
+      box.appendChild(el);
+    });
+  } catch (e) { $('alerts').textContent = e.message; }
+}
+
+// ---------- Saved alert page: picture and details ----------
+async function openAlertPage(id) {
+  $('alertPage').classList.remove('hidden');
+  $('apBody').classList.add('hidden'); $('apMsg').textContent = '';
+  $('apKicker').textContent = 'Saved alert'; $('apTitle').textContent = 'Loading...'; $('apMeta').textContent = '';
+  $('alertPage').scrollIntoView({ behavior: 'smooth' });
+  try {
+    const p = await api('/api/alert-pages/' + encodeURIComponent(id));
+    const rep = p.report || {};
+    $('apKicker').textContent = p.kind === 'alert' ? 'Confirmed alert' : 'Manual check';
+    $('apTitle').textContent = p.area.name;
+    $('apMeta').textContent = new Date(p.detected_at).toLocaleString()
+      + (p.passes ? ` · seen on ${p.passes} satellite passes` : ' · not yet confirmed on a second pass')
+      + (p.sent ? ' · sent to Telegram' : ' · not delivered to Telegram');
+    const img = $('apImg');
+    img.classList.toggle('hidden', !p.image_url);
+    if (p.image_url) img.src = p.image_url;
+    $('apCaption').textContent = p.image_url
+      ? 'Before (left) and after (right). The red outline is the detected loss.'
+      : 'No picture was saved for this one.';
+    $('apLoss').textContent = Number(p.loss_ha).toFixed(1) + ' ha';
+    $('apCause').textContent = rep.top_label || 'Unclear';
+    $('apConf').textContent = rep.top_conf || '\u2013';
+    const prot = rep.protected, pe = $('apProt');
+    pe.classList.toggle('hidden', !prot);
+    if (prot) pe.textContent = prot.inside_n
+      ? `Inside a protected area: ${(prot.names || []).join('; ')} (${Number(prot.inside_ha).toFixed(1)} ha in ${prot.inside_n} patches)`
+      : 'Near a protected area: ' + prot.near;
+    const bd = $('apBreakdown'); bd.innerHTML = '';
+    (rep.breakdown || []).forEach(x => {
+      const li = document.createElement('li');
+      li.textContent = `${x.label}: ${Number(x.ha).toFixed(1)} ha in ${x.n} ${x.n === 1 ? 'patch' : 'patches'}`; bd.appendChild(li);
+    });
+    $('apWhy').textContent = (rep.why && rep.why.length) ? 'Why: ' + rep.why.join('; ') : '';
+    $('apAi').textContent = rep.ai ? 'AI second look: ' + rep.ai.replace(/\s*\[[A-Za-z]+\]\s*$/, '') : '';
+    $('apNote').textContent = `Automatic estimate from satellite data (${p.res_m || '?'} m pixels). Please verify on the ground.`;
+    $('apDetails').classList.toggle('hidden', !(rep.top_label || (rep.breakdown || []).length));
+    $('apMap').href = `https://www.google.com/maps?q=${p.area.lat},${p.area.lng}`;
+    $('apBody').classList.remove('hidden');
+  } catch (e) { say('apMsg', e.message, false); $('apTitle').textContent = ''; }
+}
+function closeAlertPage() { $('alertPage').classList.add('hidden'); $('apImg').removeAttribute('src'); }
+
+// ---------- Loss map: detected patches drawn on the map ----------
+async function openLoss(a) {
+  lossArea = a; lossData = [];
+  $('lossCard').classList.remove('hidden');
+  $('lossTitle').textContent = 'Detected loss: ' + a.name;
+  $('lossMsg').textContent = '';
+  if (!lossMap) {
+    lossMap = L.map('lossMap').setView([9.08, 8.68], 6);     // start on Nigeria so tiles load at once
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(lossMap);
+    lossGroup = L.featureGroup().addTo(lossMap);              // a feature group, so it can report its bounds
+  }
+  $('lossCard').scrollIntoView({ behavior: 'smooth' });
+  setTimeout(() => lossMap.invalidateSize(), 150);
+  try {
+    const d = await api(`/api/areas/${a.id}/patches`);
+    lossData = d.patches || [];
+    $('lossInfo').textContent = d.scene_date
+      ? `Patches from the satellite pass of ${d.scene_date}. Tap a patch to see why it was flagged.`
+      : 'No detected loss saved yet. Press "Check now" on this area, and patches appear here when loss is found.';
+  } catch (e) { say('lossMsg', e.message, false); }
+  try { drawLoss(); } catch (e) { say('lossMsg', 'Could not draw the map: ' + e.message, false); }
+}
+function closeLoss() { $('lossCard').classList.add('hidden'); lossArea = null; }
+
+function patchStyle(p) {
+  const c = CAUSE_COLOR[p.cause] || '#ffffff';
+  return { color: '#111', weight: 2, fillColor: c, fillOpacity: 0.7 };
+}
+function patchPopup(p) {
+  return `<b>Patch #${p.patch_no}</b>: ${Number(p.area_ha).toFixed(2)} ha<br>
+    ${esc(CAUSE_LABEL[p.cause] || p.cause)} (${esc(p.confidence || '')} confidence)<br>
+    <span class="small">${esc(p.reasons || '')}</span>
+    ${p.protected_area ? '<br><span class="prot">' + esc(p.protected_area) + '</span>' : ''}
+    ${p.vision_opinion ? '<br><span class="small">AI second opinion: ' + esc(p.vision_opinion) + '</span>' : ''}`;
+}
+function drawLoss() {
+  const a = lossArea; if (!a) return;
+  lossGroup.clearLayers();
+  const outline = { color: '#111', weight: 3, dashArray: '8 6', fill: false };
+  if (a.polygon && a.polygon.length) L.polygon(a.polygon.map(p => [p[1], p[0]]), outline).addTo(lossGroup);
+  else L.rectangle(boxBounds(a.lat, a.lng, a.radius_km), outline).addTo(lossGroup);
+  const bounds = lossGroup.getBounds();
+  lossData.forEach(p => {
+    let layer;
+    if (p.geometry) layer = L.geoJSON(p.geometry, { style: () => patchStyle(p) });
+    else layer = L.circle([p.lat, p.lng], Object.assign({ radius: Math.sqrt(p.area_ha * 10000 / Math.PI) }, patchStyle(p)));
+    layer.bindPopup(patchPopup(p)).addTo(lossGroup);
+    p._layer = layer;
+  });
+  lossMap.fitBounds(bounds, { padding: [20, 20] });
+  const used = [...new Set(lossData.map(p => p.cause))];
+  $('lossLegend').innerHTML = used.map(c =>
+    `<span><i class="dot" style="background:${CAUSE_COLOR[c] || '#ffffff'}"></i>${esc(CAUSE_LABEL[c] || c)}</span>`).join('');
+  renderPatchList();
+}
+function renderPatchList() {
+  const box = $('patchList');
+  if (!lossData.length) { box.innerHTML = ''; return; }
+  box.innerHTML = '';
+  lossData.forEach(p => {
+    const d = document.createElement('div'); d.className = 'area';
+    d.innerHTML = `<i class="dot" style="background:${CAUSE_COLOR[p.cause] || '#ffffff'}"></i>
+      <b>#${p.patch_no}</b> ${Number(p.area_ha).toFixed(2)} ha, ${esc(CAUSE_LABEL[p.cause] || p.cause)} (${esc(p.confidence || '')})
+      ${p.protected_area ? '<br><span class="small prot">' + esc(p.protected_area) + '</span>' : ''}<br>`;
+    const zoom = document.createElement('button'); zoom.textContent = 'Zoom'; zoom.className = 'alt sm';
+    zoom.onclick = () => { const b = p._layer && p._layer.getBounds ? p._layer.getBounds() : null;
+      if (b) lossMap.fitBounds(b, { maxZoom: 17, padding: [30, 30] }); else lossMap.setView([p.lat, p.lng], 16);
+      if (p._layer) p._layer.openPopup(); $('lossMap').scrollIntoView({ behavior: 'smooth' }); };
+    d.appendChild(zoom); box.appendChild(d);
+  });
+}
+// ---------- Forest cover history (Hansen only) ----------
+const MINUS = '\u2212';
+const fmtHa = v => v == null ? '\u2013' : v >= 100 ? Math.round(v).toLocaleString('en') : v >= 10 ? v.toFixed(0) : v.toFixed(1);
+const fmtPct = p => p >= 10 ? p.toFixed(0) + '%' : p.toFixed(1) + '%';
+
+async function openHistory(a) {
+  histArea = a; histRows = []; histFacts = null;
+  $('histCard').classList.remove('hidden');
+  $('histTitle').textContent = a.name;
+  $('histMsg').textContent = '';
+  $('cmpBox').classList.add('hidden');
+  await loadHistory();
+  $('histCard').scrollIntoView({ behavior: 'smooth' });
+}
+function closeHistory() {
+  clearTimeout(histTimer); histArea = null;
+  $('histCard').classList.add('hidden');
+}
+async function loadHistory() {
+  clearTimeout(histTimer);
+  if (!histArea) return;
+  const id = histArea.id;
+  try {
+    const d = await api(`/api/areas/${id}/history`);
+    if (!histArea || histArea.id !== id) return;
+    histRows = d.rows || []; histFacts = d.facts || null;
+    $('histStatus').textContent = d.status || 'Not analyzed yet. Press "Refresh analysis".';
+    renderHistory(d.summary || '', !!d.summary_ai);
+    if (d.status === 'Analyzing...') histTimer = setTimeout(loadHistory, 15000);
+  } catch (e) { say('histMsg', e.message, false); }
+}
+async function runHistory() {
+  if (!histArea) return;
+  try {
+    await api(`/api/areas/${histArea.id}/history`, { method: 'POST' });
+    say('histMsg', 'Analysis started. It takes roughly 10 to 25 minutes.', true);
+    loadHistory();
+  } catch (e) { say('histMsg', e.message, false); }
+}
+
+function niceScale(maxv) {
+  if (!(maxv > 0)) return { top: 1, step: 0.5 };
+  const raw = maxv / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(x => x >= raw);
+  return { top: Math.ceil(maxv / step - 1e-9) * step, step };
+}
+const fmtTick = (v, step) => step < 1 ? v.toFixed(step < 0.1 ? 2 : 1) : v.toLocaleString('en');
+
+function buildChart(rows, f) {
+  const pts = rows.filter(r => r.forest_ha != null).map(r => ({ y: r.year, v: r.forest_ha }));
+  if (pts.length < 2) return '';
+  const y0 = pts[0].y, y1 = pts[pts.length - 1].y;
+  const { top, step } = niceScale(Math.max(...pts.map(p => p.v)));
+  const ticks = []; for (let t = 0; t <= top + step / 100; t += step) ticks.push(+t.toFixed(4));
+  const labels = ticks.map((t, i) => fmtTick(t, step) + (i === ticks.length - 1 ? ' ha' : ''));
+  const W = 360, H = 250, R = 14, T = 14, B = 30;
+  const L = 14 + 6.6 * Math.max(...labels.map(l => l.length));
+  const X = y => L + (y - y0) / (y1 - y0) * (W - L - R);
+  const Y = v => T + (1 - v / top) * (H - T - B);
+  let g = '';
+  ticks.forEach((t, i) => {
+    g += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="${t === 0 ? '#bdb9a8' : '#e6e3d8'}" stroke-width="1"/>`
+      + `<text x="${L - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="#55584f">${labels[i]}</text>`;
+  });
+  const xt = []; for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) xt.push(y);
+  if (y1 - xt[xt.length - 1] >= 3) xt.push(y1);
+  xt.forEach(y => { g += `<text x="${X(y)}" y="${H - 9}" text-anchor="middle" font-size="11" fill="#55584f">${y}</text>`; });
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.y).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
+  g += `<path d="${line} L${X(y1)},${Y(0)} L${X(y0)},${Y(0)} Z" fill="#d4ecd0"/>`
+    + `<path d="${line}" fill="none" stroke="#0f5a2a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const dp = f && f.biggest_year ? pts.find(p => p.y === f.biggest_year) : null;
+  if (dp) {
+    const xd = X(dp.y), yd = Y(dp.v);
+    const text = `${dp.y}: about ${fmtHa(f.biggest_ha)} ha lost`, w = text.length * 5.9 + 14;
+    const cx = xd + 10 + w > W - R ? xd - 10 - w : xd + 10;
+    const left = xd + 10 + w > W - R;
+    const cy = left || yd - 34 < T ? Math.min(yd + 12, H - B - 24) : yd - 34;
+    g += `<line x1="${xd}" x2="${xd}" y1="${T}" y2="${Y(0)}" stroke="#e0a000" stroke-width="1.5" stroke-dasharray="4 4"/>`
+      + `<rect x="${cx}" y="${cy}" width="${w}" height="22" fill="#f0a30a"/>`
+      + `<text x="${cx + 7}" y="${cy + 15}" font-size="11" font-weight="600" fill="#1b2a1f">${text}</text>`
+      + `<circle cx="${xd}" cy="${yd}" r="6" fill="#f0a30a" stroke="#0f5a2a" stroke-width="2"/>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Forest area in hectares by year, ${y0} to ${y1}">${g}</svg>`;
+}
+
+function buildBars(rows, f) {
+  const bars = rows.filter(r => r.loss_ha != null).map(r => ({ y: r.year, v: Math.max(0, r.loss_ha) }));
+  if (bars.length < 2) return '';
+  const y0 = bars[0].y, y1 = bars[bars.length - 1].y;
+  const { top, step } = niceScale(Math.max(...bars.map(b => b.v)));
+  const ticks = []; for (let t = 0; t <= top + step / 100; t += step) ticks.push(+t.toFixed(4));
+  const labels = ticks.map((t, i) => fmtTick(t, step) + (i === ticks.length - 1 ? ' ha' : ''));
+  const W = 360, H = 190, R = 14, T = 12, B = 28;
+  const L = 14 + 6.6 * Math.max(...labels.map(l => l.length));
+  const slot = (W - L - R) / bars.length, bw = Math.max(2, slot * 0.68);
+  const X = y => L + (y - y0 + 0.5) * slot;
+  const Y = v => T + (1 - v / top) * (H - T - B);
+  let g = '';
+  ticks.forEach((t, i) => {
+    g += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="${t === 0 ? '#bdb9a8' : '#e6e3d8'}" stroke-width="1"/>`
+      + `<text x="${L - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="#55584f">${labels[i]}</text>`;
+  });
+  const xt = []; for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) xt.push(y);
+  xt.forEach(y => { g += `<text x="${X(y)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#55584f">${y}</text>`; });
+  bars.forEach(b => {
+    const big = f && b.y === f.biggest_year, h = Math.max(b.v > 0 ? 1 : 0, Y(0) - Y(b.v));
+    g += `<rect x="${(X(b.y) - bw / 2).toFixed(1)}" y="${(Y(0) - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${big ? '#f0a30a' : '#3f9a4a'}"/>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Forest lost each year in hectares, ${y0} to ${y1}">${g}</svg>`;
+}
+
+function renderHistory(summary, byAi) {
+  const f = histFacts;
+  $('histBody').classList.toggle('hidden', !histRows.length);
+  if (!histRows.length) return;
+  if (f) {
+    $('tileL1').textContent = 'Forest in ' + f.last_year;
+    $('tileV1').textContent = fmtHa(f.last_ha) + ' ha';
+    $('tileL2').textContent = 'Lost since ' + f.first_year;
+    const lp = f.lost_pct, l2 = $('tileV2');
+    l2.textContent = lp == null ? '\u2013' : lp < 0.05 ? '0%' : MINUS + fmtPct(lp);
+    l2.className = lp != null && lp >= 0.05 ? 'loss' : '';
+    $('tileV3').textContent = f.biggest_year || '\u2013';
+  }
+  $('histNote').classList.toggle('hidden', !summary);
+  $('histSummary').textContent = summary;
+  $('histLabel').textContent = (byAi ? 'AI-written' : 'Written') + ' from the figures above. Please verify on the ground.';
+  $('histChart').innerHTML = buildChart(histRows, f);
+  $('histBars').innerHTML = buildBars(histRows, f);
+
+  const years = histRows.map(r => r.year);
+  const fr = $('yFrom'), to = $('yTo'), pf = +fr.value, pt = +to.value;
+  const opts = years.map(y => `<option>${y}</option>`).join('');
+  fr.innerHTML = opts; to.innerHTML = opts;
+  fr.value = years.includes(pf) ? pf : years[0];
+  to.value = years.includes(pt) ? pt : years[years.length - 1];
+  renderCompare();
+}
+function toggleCompare() { $('cmpBox').classList.toggle('hidden'); }
+function renderCompare() {
+  const a = +$('yFrom').value, b = +$('yTo').value;
+  const x = histRows.find(r => r.year === a), y = histRows.find(r => r.year === b);
+  if (!x || !y || x.forest_ha == null || y.forest_ha == null) { $('cmpTable').textContent = 'No data for these years'; return; }
+  const d = y.forest_ha - x.forest_ha, p = x.forest_ha ? d / x.forest_ha * 100 : 0;
+  const sg = n => (n >= 0 ? '+' : MINUS);
+  $('cmpTable').innerHTML = `<table><tr><th>${a} (ha)</th><th>${b} (ha)</th><th>Change (ha)</th><th>Change</th></tr>
+    <tr><td>${fmtHa(x.forest_ha)}</td><td>${fmtHa(y.forest_ha)}</td><td>${sg(d)}${fmtHa(Math.abs(d))}</td><td>${sg(p)}${fmtPct(Math.abs(p))}</td></tr></table>`;
+}
+
+// ---------- Telegram ----------
+function applyTelegram() {
+  const on = S.tg === true;
+  $('tgBanner').classList.toggle('on', on);
+  $('tgState').textContent = on ? 'Connected. Alerts will arrive in your Telegram chat.' : 'Not connected yet. Connect a bot to get alerts on your phone.';
+  $('tgHelp').open = !on; $('tgForm').classList.toggle('hidden', on); $('tgDisc').classList.toggle('hidden', !on);
+}
+async function loadTelegram() {
+  try { S.tg = !!(await api('/api/telegram')).connected; }
+  catch (e) { $('tgState').textContent = e.message; return; }
+  applyTelegram(); renderOverview();
+}
+async function connectTelegram() {
+  const token = $('tgToken').value.trim();
+  if (!token) return say('tgMsg', 'Paste your bot token first', false);
+  say('tgMsg', 'Connecting...', true);
+  try {
+    await api('/api/telegram/connect', { method: 'POST', body: JSON.stringify({ token }) });
+    $('tgToken').value = ''; say('tgMsg', '', true); toast('Connected. Check Telegram for a test message.'); loadTelegram();
+  } catch (e) { say('tgMsg', e.message, false); }
+}
+async function disconnectTelegram() {
+  try { await api('/api/telegram', { method: 'DELETE' }); say('tgMsg', '', true); toast('Disconnected. Your bot token was deleted.'); loadTelegram(); }
+  catch (e) { say('tgMsg', e.message, false); }
+}
+
+boot();
+
+</script>
+</body>
+</html>
