@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Forestly map</title>
+<meta name="theme-color" content="#0b3d1e">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  :root{--deep:#0b3d1e;--forest:#0f5a2a;--leaf:#2fb21f;--mint:#eaf5e4;--paper:#f7fbf5;--ink:#0f2417;--muted:#4b6554;--line:#d3e4cd;--amber:#f0a30a}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{height:100%;margin:0}
+  body{font-family:"Instrument Sans",system-ui,sans-serif;color:var(--ink);background:var(--paper);overflow:hidden}
+  #map{position:fixed;inset:0}
+  .bar{position:fixed;top:0;left:0;right:0;z-index:5;display:flex;align-items:center;gap:10px;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));background:rgba(255,255,255,.94);border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+  .bar img{height:30px;width:auto;display:block}
+  .bar a.back{margin-left:auto;font-weight:600;font-size:14px;color:var(--forest);text-decoration:none;padding:7px 12px;border:1.5px solid var(--forest);border-radius:999px}
+  #toggle{display:none}
+  .panel{position:fixed;z-index:4;background:#fff;border:1px solid var(--line);box-shadow:0 10px 30px rgba(11,61,30,.18);overflow:auto;font-size:14.5px}
+  @media(max-width:759px){
+    .panel{left:0;right:0;bottom:0;max-height:46vh;border-radius:16px 16px 0 0;padding:6px 14px calc(14px + env(safe-area-inset-bottom))}
+    .panel.shut{max-height:0;padding:0;border:0;overflow:hidden}
+    #toggle{display:inline-block;position:fixed;z-index:6;right:12px;bottom:calc(46vh + 10px);background:var(--forest);color:#fff;border:0;border-radius:999px;padding:9px 16px;font:600 14px "Instrument Sans",sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+    #toggle.low{bottom:calc(14px + env(safe-area-inset-bottom))}
+  }
+  @media(min-width:760px){
+    .panel{top:58px;left:12px;bottom:12px;width:350px;border-radius:14px;padding:6px 16px 14px}
+    .panel.shut{display:none}
+    #toggle{display:none}
+    .maplibregl-ctrl-top-right{margin-top:52px}
+  }
+  .panel h2{font:800 15px "Bricolage Grotesque",sans-serif;margin:16px 0 8px;color:var(--forest);letter-spacing:.01em}
+  .panel h2:first-child{margin-top:8px}
+  select{width:100%;font:inherit;padding:9px 10px;border:1.5px solid var(--line);border-radius:10px;background:#fff}
+  .row{display:flex;align-items:center;gap:9px;padding:5px 0}
+  .row input[type=checkbox],.row input[type=radio]{width:18px;height:18px;accent-color:var(--forest);flex:none}
+  .seg{display:flex;gap:14px;flex-wrap:wrap}
+  .sub{margin:4px 0 6px 27px;color:var(--muted);font-size:13.5px}
+  .sub b{color:var(--ink)}
+  input[type=range]{width:100%;accent-color:var(--forest)}
+  .yr{display:flex;align-items:center;gap:10px}
+  .yr button{border:1.5px solid var(--forest);background:#fff;color:var(--forest);border-radius:999px;padding:5px 12px;font:600 13px "Instrument Sans",sans-serif;cursor:pointer}
+  .yr output{font-weight:600;min-width:90px;text-align:right}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 12px;margin:4px 0 4px 27px;font-size:13px;color:var(--muted)}
+  .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
+  .ramp{height:10px;margin:4px 0 2px 27px;border-radius:5px;background:linear-gradient(90deg,#fff3a0,#fdae61,#e34a33,#7f0000)}
+  .ramp-l{display:flex;justify-content:space-between;margin:0 0 0 27px;font-size:12px;color:var(--muted)}
+  .note{margin:6px 0 0;padding:9px 11px;background:var(--mint);border-radius:10px;color:var(--ink);font-size:13.5px;line-height:1.45}
+  .note.warn{background:#fff4dd}
+  ol.rank{margin:6px 0 0;padding:0;list-style:none}
+  ol.rank li{display:flex;gap:8px;align-items:baseline;padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+  ol.rank li:hover{background:var(--mint)}
+  ol.rank b{min-width:22px;color:var(--forest)}
+  ol.rank span.pct{margin-left:auto;font-weight:600;white-space:nowrap}
+  .msg{margin:8px 0 0;color:var(--muted);font-size:13.5px}
+  .maplibregl-popup-content{font:14px "Instrument Sans",sans-serif;padding:12px 14px;border-radius:12px;max-width:260px}
+  .maplibregl-popup-content h3{margin:0 0 4px;font:800 15px "Bricolage Grotesque",sans-serif}
+  .maplibregl-popup-content p{margin:3px 0;color:#2b4234}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="bar">
+  <a href="/" aria-label="Forestly home"><img src="/logo.png" alt="Forestly" width="106" height="30"></a>
+  <a class="back" href="app.html">&larr; Dashboard</a>
+</div>
+<button id="toggle" type="button">Layers</button>
+
+<aside class="panel" id="panel">
+  <h2>Your area</h2>
+  <select id="areaSel" aria-label="Choose one of your areas"><option>Loading...</option></select>
+  <div class="msg" id="areaMsg"></div>
+
+  <h2>Map</h2>
+  <div class="seg">
+    <label class="row"><input type="radio" name="base" value="osm" checked>Streets</label>
+    <label class="row"><input type="radio" name="base" value="sat">Satellite</label>
+    <label class="row"><input type="checkbox" id="t3d">3D terrain</label>
+  </div>
+
+  <h2>Layers</h2>
+  <label class="row"><input type="checkbox" id="tAreas" checked>My areas</label>
+
+  <label class="row"><input type="checkbox" id="tPatches">Loss found in the latest check</label>
+  <div class="legend" id="patchLegend" hidden>
+    <span><i style="background:#ffb000"></i>Farming</span><span><i style="background:#a66cff"></i>Logging or track</span>
+    <span><i style="background:#ff3b30"></i>Fire</span><span><i style="background:#9aa0a6"></i>Mining</span>
+    <span><i style="background:#3d8bff"></i>Settlement</span><span><i style="background:#fff"></i>Unclear</span>
+  </div>
+
+  <label class="row"><input type="checkbox" id="tYear">Forest loss, year by year</label>
+  <div id="yearBox" hidden>
+    <div class="yr"><button type="button" id="play">Play</button><input type="range" id="yearRange" min="2001" max="2025" value="2025"><output id="yearOut"></output></div>
+    <div class="ramp"></div><div class="ramp-l"><span>2001</span><span id="rampEnd">2025</span></div>
+    <div class="sub">Each coloured dot of land is forest that was cleared, coloured by the year it was lost (Hansen data).</div>
+  </div>
+
+  <label class="row"><input type="checkbox" id="tRisk">Where loss is most likely next</label>
+  <div id="riskBox" hidden>
+    <div class="legend"><span><i style="background:#d7301f"></i>Very high</span><span><i style="background:#fc8d59"></i>High</span><span><i style="background:#fdcc8a"></i>Medium</span></div>
+    <div class="note" id="riskNote"></div>
+  </div>
+
+  <label class="row"><input type="checkbox" id="tRes">Protected areas under pressure</label>
+  <div id="resBox" hidden>
+    <div class="legend"><span><i style="background:#cfe8c8"></i>under 1%</span><span><i style="background:#f6e27a"></i>1-3%</span><span><i style="background:#f4a24a"></i>3-8%</span><span><i style="background:#e4572e"></i>8-15%</span><span><i style="background:#8f1d14"></i>over 15%</span></div>
+    <div class="sub">Share of each reserve's forest lost in the last five years. Tap a reserve on the map or in the list.</div>
+    <ol class="rank" id="rankList"></ol>
+    <div class="msg" id="resMsg"></div>
+  </div>
+  <div class="msg" style="margin-top:14px">Estimates from satellite data. Please verify on the ground. Basemaps: OpenStreetMap contributors; Sentinel-2 cloudless by EOX (2020).</div>
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let db, map, areas = [], cur = null, lyData = null, lyBounds = null, lyLast = 2025, playTimer = null, reserves = null;
+const CAUSE_COLOR = { farming: '#ffb000', logging_or_road: '#a66cff', mining: '#9aa0a6', fire: '#ff3b30',
+  settlement_or_infrastructure: '#3d8bff', unclear: '#ffffff' };
+const CAUSE_LABEL = { farming: 'Farming', logging_or_road: 'Logging or track', mining: 'Mining',
+  fire: 'Fire', settlement_or_infrastructure: 'Settlement or infrastructure', unclear: 'Unclear' };
+const RAMP = [[255, 243, 160], [253, 174, 97], [227, 74, 51], [127, 0, 0]];
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const _q = new URLSearchParams(location.search);                   // links from an alert: ?area=ID&patches=1&focus=lat,lng
+const FROM_LINK = { patches: _q.get('patches') === '1', focus: (_q.get('focus') || '').split(',').map(Number), done: false };
+
+async function api(path) {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) { location.replace('login.html'); throw new Error('Please sign in'); }
+  const r = await fetch(path, { headers: { Authorization: 'Bearer ' + session.access_token } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Something went wrong');
+  return j;
+}
+const pct = (v, d = 1) => v == null ? 'n/a' : Number(v).toFixed(d) + '%';
+const num = v => v == null ? 'n/a' : Math.round(v).toLocaleString('en');
+const isOn = id => $(id).checked;
+const show = (id, on) => { $(id).hidden = !on; };
+function vis(layer, on) { if (map.getLayer(layer)) map.setLayoutProperty(layer, 'visibility', on ? 'visible' : 'none'); }
+function box(a) {
+  if (a.polygon) {
+    const xs = a.polygon.map(p => p[0]), ys = a.polygon.map(p => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+  const dlat = a.radius_km / 111, dlng = a.radius_km / (111 * Math.cos(a.lat * Math.PI / 180));
+  return [a.lng - dlng, a.lat - dlat, a.lng + dlng, a.lat + dlat];
+}
+function areaFeature(a) {
+  const [w, s, e, n] = box(a);
+  const ring = a.polygon || [[w, n], [e, n], [e, s], [w, s], [w, n]];
+  return { type: 'Feature', properties: { id: a.id, name: a.name }, geometry: { type: 'Polygon', coordinates: [ring] } };
+}
+function fitTo(b, pad = 40) { map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pad, duration: 900, maxZoom: 14 }); }
+function popup(lngLat, title, lines) {
+  const d = document.createElement('div'), h = document.createElement('h3');
+  h.textContent = title; d.appendChild(h);
+  lines.filter(Boolean).forEach(t => { const p = document.createElement('p'); p.textContent = t; d.appendChild(p); });
+  new maplibregl.Popup({ closeButton: true }).setLngLat(lngLat).setDOMContent(d).addTo(map);
+}
+
+/* ---------- start ---------- */
+(async function init() {
+  const cfg = await (await fetch('/api/config')).json();
+  db = supabase.createClient(cfg.url, cfg.anon);
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) { location.replace('login.html'); return; }
+  startMap();
+})();
+
+function startMap() {
+  map = new maplibregl.Map({
+    container: 'map', center: [8.7, 9.1], zoom: 5.3, maxPitch: 75, attributionControl: { compact: true },
+    style: { version: 8,
+      sources: {
+        osm: { type: 'raster', tileSize: 256, maxzoom: 19, tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+               attribution: '&copy; OpenStreetMap contributors' },
+        sat: { type: 'raster', tileSize: 256, maxzoom: 14, tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg'],
+               attribution: 'Sentinel-2 cloudless &copy; <a href="https://s2maps.eu">EOX IT Services GmbH</a> (contains modified Copernicus Sentinel data 2020)' } },
+      layers: [{ id: 'osm', type: 'raster', source: 'osm' },
+               { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } }] } });
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+  map.addControl(new maplibregl.ScaleControl({ maxWidth: 100 }), 'bottom-right');
+  map.on('load', onLoad);
+}
+
+async function onLoad() {
+  map.addSource('dem', { type: 'raster-dem', tileSize: 256, maxzoom: 15, encoding: 'terrarium',
+    tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+    attribution: 'Terrain: Mapzen / AWS Terrain Tiles' });
+  map.addSource('reserves', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'reserves-fill', type: 'fill', source: 'reserves', layout: { visibility: 'none' },
+    paint: { 'fill-opacity': 0.5, 'fill-color': ['case', ['==', ['get', 'recent_pct'], null], '#b9c2bb',
+      ['step', ['get', 'recent_pct'], '#cfe8c8', 1, '#f6e27a', 3, '#f4a24a', 8, '#e4572e', 15, '#8f1d14']] } });
+  map.addLayer({ id: 'reserves-line', type: 'line', source: 'reserves', layout: { visibility: 'none' },
+    paint: { 'line-color': '#26382c', 'line-width': 1 } });
+  map.addSource('areas', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'areas-fill', type: 'fill', source: 'areas', paint: { 'fill-color': '#2fb21f', 'fill-opacity': 0.10 } });
+  map.addLayer({ id: 'areas-line', type: 'line', source: 'areas', paint: { 'line-color': '#0f5a2a', 'line-width': 2.5 } });
+  map.addLayer({ id: 'areas-sel', type: 'line', source: 'areas', filter: ['==', ['get', 'id'], ''],
+    paint: { 'line-color': '#f0a30a', 'line-width': 4 } });
+  map.addSource('patches', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'patches-fill', type: 'fill', source: 'patches', layout: { visibility: 'none' },
+    paint: { 'fill-opacity': 0.75, 'fill-color': ['match', ['get', 'cause'],
+      ...Object.entries(CAUSE_COLOR).flat(), '#ffffff'] } });
+  map.addLayer({ id: 'patches-line', type: 'line', source: 'patches', layout: { visibility: 'none' },
+    paint: { 'line-color': '#111', 'line-width': 1.2 } });
+
+  map.on('click', 'areas-fill', e => {
+    const f = e.features[0]; if (map.queryRenderedFeatures(e.point, { layers: ['patches-fill'] }).length) return;
+    popup(e.lngLat, f.properties.name, ['Your watched area. Pick it in the list to see its layers.']);
+  });
+  map.on('click', 'patches-fill', e => {
+    const p = e.features[0].properties;
+    popup(e.lngLat, `Patch #${p.patch_no}: ${Number(p.area_ha).toFixed(2)} ha`,
+      [`${CAUSE_LABEL[p.cause] || p.cause} (${p.confidence} confidence)`, p.reasons, p.protected_area ? 'Protected area: ' + p.protected_area : '']);
+  });
+  map.on('click', 'reserves-fill', e => {
+    if (map.queryRenderedFeatures(e.point, { layers: ['patches-fill'] }).length) return;
+    reservePopup(e.lngLat, e.features[0].properties);
+  });
+  for (const l of ['areas-fill', 'patches-fill', 'reserves-fill']) {
+    map.on('mouseenter', l, () => map.getCanvas().style.cursor = 'pointer');
+    map.on('mouseleave', l, () => map.getCanvas().style.cursor = '');
+  }
+  wireControls();
+  await loadAreas();
+}
+
+function reservePopup(lngLat, p) {
+  const lines = [[p.designation, p.state].filter(Boolean).join(' · ')];
+  if (p.recent_pct != null) {
+    lines.push(`Lost ${pct(p.recent_pct)} of its forest in the last 5 years (${num(p.recent_ha)} ha).`,
+      `Lost ${pct(p.lost_pct)} since 2000.`);
+    if (p.near_recent_pct != null) lines.push(`Just outside (within 1 km): ${pct(p.near_recent_pct)} lost in the last 5 years.`);
+    if (p.rank) lines.push(`Rank ${p.rank} of ${p.of} (1 = most pressured).`);
+  } else lines.push('Not enough forest to measure.');
+  popup(lngLat, p.name, lines);
+}
+
+/* ---------- controls ---------- */
+function wireControls() {
+  document.querySelectorAll('input[name=base]').forEach(r => r.onchange = () => {
+    const sat = document.querySelector('input[name=base]:checked').value === 'sat';
+    vis('osm', !sat); vis('sat', sat);
+  });
+  $('t3d').onchange = () => {
+    if (isOn('t3d')) { map.setTerrain({ source: 'dem', exaggeration: 1.6 }); map.easeTo({ pitch: 60, duration: 800 }); }
+    else { map.setTerrain(null); map.easeTo({ pitch: 0, duration: 600 }); }
+  };
+  $('tAreas').onchange = () => ['areas-fill', 'areas-line', 'areas-sel'].forEach(l => vis(l, isOn('tAreas')));
+  $('tPatches').onchange = () => { vis('patches-fill', isOn('tPatches')); vis('patches-line', isOn('tPatches')); show('patchLegend', isOn('tPatches')); };
+  $('tYear').onchange = () => { show('yearBox', isOn('tYear')); vis('lossyr-layer', isOn('tYear')); if (!isOn('tYear')) stopPlay(); };
+  $('tRisk').onchange = () => { show('riskBox', isOn('tRisk')); vis('risk-layer', isOn('tRisk')); };
+  $('tRes').onchange = () => { show('resBox', isOn('tRes')); vis('reserves-fill', isOn('tRes')); vis('reserves-line', isOn('tRes')); if (isOn('tRes')) loadReserves(); };
+  $('areaSel').onchange = () => selectArea($('areaSel').value);
+  $('yearRange').oninput = () => renderYear(+$('yearRange').value);
+  $('play').onclick = togglePlay;
+  const panel = $('panel'), t = $('toggle');
+  t.onclick = () => { panel.classList.toggle('shut'); t.classList.toggle('low', panel.classList.contains('shut')); t.textContent = panel.classList.contains('shut') ? 'Layers' : 'Hide'; };
+  t.textContent = 'Hide';
+}
+
+/* ---------- my areas ---------- */
+async function loadAreas() {
+  try { areas = await api('/api/areas'); } catch (e) { $('areaMsg').textContent = e.message; return; }
+  const sel = $('areaSel'); sel.innerHTML = '';
+  if (!areas.length) { sel.innerHTML = '<option>No areas yet</option>'; $('areaMsg').textContent = 'Add an area in the dashboard first.'; return; }
+  areas.forEach(a => { const o = document.createElement('option'); o.value = a.id; o.textContent = a.name; sel.appendChild(o); });
+  map.getSource('areas').setData({ type: 'FeatureCollection', features: areas.map(areaFeature) });
+  const want = new URLSearchParams(location.search).get('area');
+  selectArea(areas.some(a => a.id === want) ? want : areas[0].id);
+}
+
+async function selectArea(id) {
+  const a = areas.find(x => x.id === id); if (!a) return;
+  cur = id; stopPlay();
+  $('areaSel').value = id; $('areaMsg').textContent = '';
+  map.setFilter('areas-sel', ['==', ['get', 'id'], id]);
+  fitTo(box(a));
+  clearAreaLayers();
+  loadPatches(id); loadLayers(id);
+  if (FROM_LINK.patches && !FROM_LINK.done) { $('tPatches').checked = true; $('tPatches').onchange(); }
+}
+
+function clearAreaLayers() {
+  for (const l of ['lossyr-layer', 'risk-layer']) if (map.getLayer(l)) map.removeLayer(l);
+  for (const s of ['lossyr', 'risk']) if (map.getSource(s)) map.removeSource(s);
+  lyData = null; map.getSource('patches').setData(EMPTY);
+  $('riskNote').textContent = 'Loading...';
+}
+
+async function loadPatches(id) {
+  try {
+    const r = await api(`/api/areas/${id}/patches`);
+    if (cur !== id) return;
+    map.getSource('patches').setData({ type: 'FeatureCollection', features: (r.patches || []).filter(p => p.geometry).map(p => ({
+      type: 'Feature', geometry: p.geometry,
+      properties: { patch_no: p.patch_no, area_ha: p.area_ha, cause: p.cause, confidence: p.confidence, reasons: p.reasons, protected_area: p.protected_area } })) });
+    const f = FROM_LINK.focus;
+    if (FROM_LINK.patches && !FROM_LINK.done && f.length === 2 && f.every(Number.isFinite)) {
+      FROM_LINK.done = true;                            // zoom to the biggest loss patch once, as the link asked
+      map.flyTo({ center: [f[1], f[0]], zoom: 15.5, duration: 1400 });
+    }
+  } catch (e) { /* the patches layer simply stays empty */ }
+}
+
+/* ---------- loss by year and risk, made by the history job ---------- */
+async function loadLayers(id) {
+  let layers = [];
+  try { layers = await api(`/api/areas/${id}/layers`); } catch (e) { $('areaMsg').textContent = e.message; }
+  if (cur !== id) return;
+  const ly = layers.find(l => l.kind === 'lossyear' && l.url), risk = layers.find(l => l.kind === 'risk');
+  if (ly) await setupLossYear(ly, id); else $('areaMsg').textContent = 'Press "Refresh analysis" on this area in the dashboard to make the year-by-year and risk layers.';
+  setupRisk(risk);
+  if (cur !== id) return;
+}
+
+const coords = b => [[b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]];   // top-left, top-right, bottom-right, bottom-left
+
+function setupLossYear(l, id) {
+  return new Promise(resolve => {
+    const img = new Image(); img.crossOrigin = 'anonymous';
+    img.onerror = () => { $('areaMsg').textContent = 'The year-by-year layer could not be loaded.'; resolve(); };
+    img.onload = () => {
+      if (cur !== id) return resolve();                 // the person has moved on to another area
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+      lyData = { w: img.width, h: img.height, px: g.getImageData(0, 0, img.width, img.height).data, canvas: c, g };
+      lyBounds = l.bounds; lyLast = (l.meta && l.meta.last_year) || 2025;
+      const rng = $('yearRange'); rng.max = lyLast; rng.value = lyLast; $('rampEnd').textContent = lyLast;
+      const url = paintYear(lyLast);
+      map.addSource('lossyr', { type: 'image', url, coordinates: coords(lyBounds) });
+      map.addLayer({ id: 'lossyr-layer', type: 'raster', source: 'lossyr',
+        layout: { visibility: isOn('tYear') ? 'visible' : 'none' },
+        paint: { 'raster-resampling': 'nearest', 'raster-opacity': 0.92, 'raster-fade-duration': 0 } }, 'areas-fill');
+      $('yearOut').textContent = '2001 to ' + lyLast;
+      resolve();
+    };
+    img.src = l.url;
+  });
+}
+
+function rampColor(year) {          // 1 (2001) ... last
+  const t = Math.min(1, Math.max(0, (year - 1) / Math.max(1, lyLast - 2001))) * (RAMP.length - 1);
+  const i = Math.min(RAMP.length - 2, Math.floor(t)), f = t - i;
+  return RAMP[i].map((v, k) => Math.round(v + (RAMP[i + 1][k] - v) * f));
+}
+function paintYear(y) {
+  const { w, h, px, canvas, g } = lyData, up = y - 2000, out = g.createImageData(w, h), o = out.data;
+  const cols = []; for (let k = 1; k <= 40; k++) cols[k] = rampColor(k);
+  for (let i = 0; i < px.length; i += 4) {
+    const yr = px[i];
+    if (px[i + 3] > 0 && yr >= 1 && yr <= up) { const c = cols[yr] || cols[40]; o[i] = c[0]; o[i + 1] = c[1]; o[i + 2] = c[2]; o[i + 3] = 235; }
+  }
+  g.putImageData(out, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+let pendingYear = null, yearFrame = 0;
+function renderYear(y) {
+  if (!lyData) return;
+  $('yearOut').textContent = '2001 to ' + y;
+  pendingYear = y;
+  if (yearFrame) return;                                // one repaint per screen frame while sliding
+  yearFrame = requestAnimationFrame(() => {
+    yearFrame = 0;
+    const src = map.getSource('lossyr');
+    if (src && lyData) src.updateImage({ url: paintYear(pendingYear), coordinates: coords(lyBounds) });
+  });
+}
+function stopPlay() { clearInterval(playTimer); playTimer = null; $('play').textContent = 'Play'; }
+function togglePlay() {
+  if (playTimer) return stopPlay();
+  if (!lyData) return;
+  const rng = $('yearRange'); if (+rng.value >= lyLast) rng.value = 2000;
+  $('play').textContent = 'Pause';
+  playTimer = setInterval(() => {
+    const y = +rng.value + 1; rng.value = y; renderYear(y);
+    if (y >= lyLast) stopPlay();
+  }, 650);
+}
+
+function setupRisk(r) {
+  const note = $('riskNote'); note.className = 'note';
+  if (!r) { note.textContent = 'Not made yet. Press "Refresh analysis" on this area in the dashboard.'; return; }
+  const m = r.meta || {};
+  if (m.status !== 'ok' || !r.url) {
+    note.classList.add('warn');
+    note.textContent = 'No risk map for this area: ' + (m.reason || 'it could not be made') + '.';
+    return;
+  }
+  map.addSource('risk', { type: 'image', url: r.url, coordinates: coords(r.bounds) });
+  map.addLayer({ id: 'risk-layer', type: 'raster', source: 'risk',
+    layout: { visibility: isOn('tRisk') ? 'visible' : 'none' },
+    paint: { 'raster-resampling': 'nearest', 'raster-opacity': 0.9, 'raster-fade-duration': 0 } }, 'areas-fill');
+  const b = m.backtest || {};
+  const verdict = b.auc >= 0.75 ? 'It ranked well.' : b.auc >= 0.6 ? 'It ranked modestly, so use it as a rough guide.' : 'It ranked poorly, so do not rely on this map.';
+  if (b.auc < 0.6) note.classList.add('warn');
+  note.innerHTML = '';
+  const p1 = document.createElement('div');
+  p1.textContent = `Cells are about ${m.cell_m} m wide. The model looks at distance to earlier clearings and to open land, nearby loss, and distance to the boundary.`;
+  const p2 = document.createElement('div'); p2.style.marginTop = '6px';
+  p2.textContent = `Backtest: it learned from ${m.trained_on && m.trained_on.split(' and ')[0]} and then ranked ${(m.trained_on || '').split(' and ')[1]}, years it had not seen. `
+    + `The 10% of cells it flagged highest held ${Math.round(100 * b.capture_10)}% of the forest actually lost (chance would be 10%). ${verdict}`;
+  const p3 = document.createElement('div'); p3.style.cssText = 'margin-top:6px;color:#4b6554';
+  p3.textContent = 'This shows where loss is more likely, not where it will happen.';
+  note.append(p1, p2, p3);
+}
+
+/* ---------- protected areas under pressure ---------- */
+async function loadReserves() {
+  if (reserves !== null) return;
+  reserves = false;
+  try {
+    const { reserves: url } = await api('/api/map/layers');
+    if (!url) { $('resMsg').textContent = 'The ranking has not been made yet. Run the "Reserve pressure" workflow on GitHub.'; reserves = null; return; }
+    const gj = await (await fetch(url)).json();
+    reserves = gj;
+    map.getSource('reserves').setData(gj);
+    const list = gj.features.filter(f => f.properties.rank).sort((a, b) => a.properties.rank - b.properties.rank).slice(0, 12);
+    const ol = $('rankList'); ol.innerHTML = '';
+    list.forEach(f => {
+      const li = document.createElement('li'), r = document.createElement('b'), n = document.createElement('span'), p = document.createElement('span');
+      r.textContent = f.properties.rank; n.textContent = f.properties.name;
+      p.className = 'pct'; p.textContent = pct(f.properties.recent_pct);
+      li.append(r, n, p);
+      li.onclick = () => { const bb = geomBox(f.geometry); fitTo(bb, 60); setTimeout(() => reservePopup([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], f.properties), 950); };
+      ol.appendChild(li);
+    });
+    $('resMsg').textContent = list.length ? `Showing the 12 most pressured of ${list[0].properties.of} ranked reserves. Reserves with under 20 ha of forest are not ranked.` : 'No reserves could be ranked.';
+  } catch (e) { $('resMsg').textContent = e.message; reserves = null; }
+}
+function geomBox(g) {
+  const pts = []; (function walk(c) { if (typeof c[0] === 'number') pts.push(c); else c.forEach(walk); })(g.coordinates);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+</script>
+</body>
+</html>
