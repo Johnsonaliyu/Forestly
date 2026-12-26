@@ -6,11 +6,12 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 import insights
-from common import (MAP_BUCKET, SUPABASE_URL, fernet, log, parse_ts, sb, storage_delete, storage_sign, tg,
+import tg_link
+from common import (MAP_BUCKET, SUPABASE_URL, log, parse_ts, sb, storage_delete, storage_sign, tg,
                     update_area)
 
 SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
@@ -75,10 +76,6 @@ class AreaIn(BaseModel):
     radius_km: Optional[float] = Field(default=None, ge=0.5, le=MAX_RADIUS_KM)
     polygon: Optional[List[List[float]]] = None      # [[lng, lat], ...] drawn by the user
     reserve_id: Optional[str] = Field(default=None, max_length=40)   # a protected area picked by name
-
-
-class TokenIn(BaseModel):
-    token: str = Field(min_length=20, max_length=120)
 
 
 def _cross(o, a, b):
@@ -374,41 +371,44 @@ def alert_page(page_id: str, user_id=Depends(current_user)):
     return page
 
 
-# ---------------- Telegram ----------------
+# ---------------- Telegram: one shared Forestly bot ----------------
 @app.get("/api/telegram")
 def telegram_status(user_id=Depends(current_user)):
-    rows = sb("GET", "telegram_connections", {"user_id": f"eq.{user_id}", "select": "user_id"})
-    return {"connected": bool(rows)}
+    try:
+        rows = sb("GET", "telegram_connections", {"user_id": f"eq.{user_id}",
+                                                  "select": "chat_id,bot_token_enc,display_name"})
+    except RuntimeError:                                  # the newer column is not created yet
+        rows = sb("GET", "telegram_connections", {"user_id": f"eq.{user_id}", "select": "chat_id,bot_token_enc"})
+    row = rows[0] if rows else {}
+    return {"connected": bool(rows), "name": row.get("display_name"),
+            "legacy": bool(row.get("bot_token_enc")), "ready": tg_link.configured()}
 
 
-@app.post("/api/telegram/connect")
-def telegram_connect(t: TokenIn, user_id=Depends(current_user)):
-    token = t.token.strip()
-    me = tg(token, "getMe")
-    if not me.get("ok"):
-        raise HTTPException(400, "That bot token is not valid")
-    tg(token, "deleteWebhook")        # a webhook would block getUpdates below
-    updates = tg(token, "getUpdates")
-    chat_id = None
-    for u in reversed(updates.get("result", [])):
-        chat = (u.get("message") or {}).get("chat")
-        if chat and chat.get("type") == "private":
-            chat_id = str(chat["id"])
-            break
-    if not chat_id:
-        raise HTTPException(
-            400, "Open your bot in Telegram, press Start, send it any message, then try again")
-    sb("POST", "telegram_connections", {"on_conflict": "user_id"},
-       {"user_id": user_id, "bot_token_enc": fernet.encrypt(token.encode()).decode(),
-        "chat_id": chat_id},
-       prefer="resolution=merge-duplicates,return=representation")
-    tg(token, "sendMessage", chat_id=chat_id, parse_mode="HTML",
-       text="✅ <b>Forest Watch is connected</b>\nYou will receive forest loss and fire alerts here.")
-    return {"connected": True}
+@app.post("/api/telegram/link")
+def telegram_link(user_id=Depends(current_user)):
+    """A one-time link that opens the Forestly bot and connects this account when they press Start."""
+    if not tg_link.configured():
+        raise HTTPException(503, "Telegram alerts are not set up on the server yet")
+    return {"url": tg_link.create_link(user_id), "minutes": tg_link.CODE_MINUTES}
+
+
+@app.post("/api/telegram/webhook")
+async def telegram_webhook(request: Request, x_telegram_bot_api_secret_token: str = Header(None)):
+    """Telegram calls this when someone messages the bot. Only requests carrying our secret are accepted."""
+    if not tg_link.secret_ok(x_telegram_bot_api_secret_token):
+        raise HTTPException(403, "Forbidden")
+    try:
+        reply = tg_link.handle_update(await request.json())
+        if reply:
+            tg(tg_link.bot_token(), "sendMessage", chat_id=reply[0], text=reply[1], parse_mode="HTML",
+               link_preview_options={"is_disabled": True})
+    except Exception:
+        log.exception("Telegram webhook failed")          # always answer 200 so Telegram does not retry forever
+    return {"ok": True}
 
 
 @app.delete("/api/telegram")
 def telegram_disconnect(user_id=Depends(current_user)):
     sb("DELETE", "telegram_connections", {"user_id": f"eq.{user_id}"})
     return {"connected": False}
-
+    
