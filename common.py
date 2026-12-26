@@ -111,6 +111,27 @@ def tg(token, method, **payload):
         raise RuntimeError("Telegram request failed") from None
 
 
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()      # the one shared Forestly bot
+
+
+def _token_for(conn):
+    """The bot token to send with. Connections made through the shared bot have none of their own;
+    an older connection that still holds a person's own bot keeps working until they relink."""
+    if conn.get("bot_token_enc"):
+        return fernet.decrypt(conn["bot_token_enc"].encode()).decode()
+    return TELEGRAM_BOT_TOKEN or None
+
+
+def _drop_if_blocked(user_id, res):
+    """If the person blocked the bot (Telegram answers 403), forget the chat so the dashboard is honest."""
+    if isinstance(res, dict) and res.get("error_code") == 403:
+        try:
+            sb("DELETE", "telegram_connections", {"user_id": f"eq.{user_id}"})
+            log.info("User %s blocked the bot; their chat was disconnected", user_id)
+        except Exception:
+            log.warning("Could not disconnect the blocked chat for user %s", user_id)
+
+
 def _connection(user_id):
     """The user's Telegram row (bot token and chat id), or None."""
     rows = sb("GET", "telegram_connections", {"user_id": f"eq.{user_id}", "select": "bot_token_enc,chat_id"})
@@ -128,11 +149,16 @@ def notify(user_id, text):
     if not conn:
         return False
     try:
-        token = fernet.decrypt(conn["bot_token_enc"].encode()).decode()
+        token = _token_for(conn)
+        if not token:
+            log.warning("No Telegram bot token is configured, so user %s was not messaged", user_id)
+            return False
         base = {"chat_id": conn["chat_id"], "link_preview_options": {"is_disabled": True}}
         res = tg(token, "sendMessage", text=text, parse_mode="HTML", **base)
         if not res.get("ok") and "parse" in str(res.get("description", "")).lower():
             res = tg(token, "sendMessage", text=_strip_tags(text), **base)
+        if not res.get("ok"):
+            _drop_if_blocked(user_id, res)
         return bool(res.get("ok"))
     except Exception:
         log.warning("Could not send Telegram message for user %s", user_id)
@@ -144,12 +170,17 @@ def notify_photo(user_id, png, caption=""):
     if not conn:
         return False
     try:
-        token = fernet.decrypt(conn["bot_token_enc"].encode()).decode()
+        token = _token_for(conn)
+        if not token:
+            return False
         r = httpx.post(f"https://api.telegram.org/bot{token}/sendPhoto", timeout=60,
                        data={"chat_id": conn["chat_id"], "caption": caption[:1000],
                              "parse_mode": "HTML"},
                        files={"photo": ("before_after.png", png, "image/png")})
-        return bool(r.json().get("ok"))
+        res = r.json()
+        if not res.get("ok"):
+            _drop_if_blocked(user_id, res)
+        return bool(res.get("ok"))
     except Exception:
         log.warning("Could not send Telegram photo for user %s", user_id)
         return False
